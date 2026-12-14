@@ -7179,6 +7179,7 @@ return function(ctx)
 end
 
 ]=====],"@ShortcutEditor.lua"))()
+    Config.shortcutActions=actions
 	installShortcuts({Config=Config,gui=gui,list=keysList,page=pages.Keys,input=UserInputService,actions=actions,connect=connect,defaults={{key=toggleKey.Name,action="Menu"},{key=freecamKey.Name,action="Freecam"},{key=personalControls.flyKey.Name,action="Fly"}}})
 
 	end
@@ -8214,7 +8215,7 @@ end
 	end
 	local View={page="Home",dockRight=false,open=true,expanded=false,pinned=false,islandOpen=false,revision=0,started=os.clock(),last={Main="Main",ESP="ESP",Jeux="World",Utility="Utility",Menu="Menu"}}
 	local groups={
-        {id="Home",title="Recherche",icon="search",pages={"Home"}},
+        {id="Home",title="Accueil",icon="grid",pages={"Home"}},
         {id="Main",title="Personnel",icon="user",pages={"Main"}},
         {id="Player",title="Joueurs",icon="people",pages={"Player"}},
         {id="Jeux",title="Session",icon="globe",pages={"World","Server"}},
@@ -8226,7 +8227,7 @@ end
     }
     if Config.canInspectExperience() then for _,group in ipairs(groups) do if group.id=="ESP" then table.insert(group.pages,3,"Inspection");break end end end
     local names={Inspection="Inspection",Music="Musique",Scripts="Scripts",Home="Accueil",Main="Personnage",Keys="Raccourcis",ESP="ESP",Aim="Combat",Effects="Effets",Jeux="Jeux",World="Monde",Server="Serveurs",Player="Joueurs",Utility="Outils",Tools="Outils",Menu="Réglages",Profil="Profil"}
-	local owner={Profil=1}
+	local owner={} -- The avatar has its own entry, independent from Home.
 	for i,g in ipairs(groups) do for _,name in ipairs(g.pages) do owner[name]=i end end
 	for name,b in pairs(tabButtons) do b.Text=names[name] or name end
 	local function make(class,parent,name,props)
@@ -8376,7 +8377,6 @@ end
     local dockButtons={}
     for i,g in ipairs(groups) do
         local b=press(dockNav,"Dock_"..g.id,"",UDim2.new(1,0,0,32),UDim2.new(),function()
-            if g.id=="Home" then Config.openSearch();return end
             local destination=View.last[g.id] or g.pages[1]
             if View.open and owner[View.page]==i then Config.shellToggle(false) else selectTab(destination,table.find(tabNames,destination)) end
         end)
@@ -8422,22 +8422,261 @@ end
 		local f=frame(list,name,UDim2.new(1,-4,0,height),UDim2.new(),C.surface,15);f.LayoutOrder=order
 		stroke(f,C.line,1).Transparency=.55;return f
 	end
-	local welcome=tile(homeList,"Welcome",128,1)
-	make("UIGradient",welcome,"WelcomeGradient",{Color=ColorSequence.new(Color3.fromRGB(36,28,54),C.surface),Rotation=20})
-	avatar(welcome,"Avatar",64,UDim2.fromOffset(20,25))
-	local greeting=text(welcome,"Greeting","Bienvenue, "..player.DisplayName,21,UDim2.fromOffset(103,23),UDim2.new(1,-121,0,31))
+	local welcome=tile(homeList,"Welcome",66,1)
+	avatar(welcome,"Avatar",42,UDim2.fromOffset(12,12))
+	local greeting=text(welcome,"Greeting","Bienvenue, "..player.DisplayName,16,UDim2.fromOffset(66,10),UDim2.new(1,-80,0,24))
 	greeting.Font=Enum.Font.GothamBold
-	text(welcome,"Username","@"..player.Name,12,UDim2.fromOffset(104,59),UDim2.new(1,-124,0,22),C.muted)
-	local sessionLabel=text(welcome,"SessionLine","Ta session est prete.",10,UDim2.fromOffset(104,86),UDim2.new(1,-124,0,20),C.accent)
-	local metrics=tile(homeList,"SessionMetrics",74,2)
-	local metricValues={}
-	for i,labelName in ipairs({"FPS","LATENCE","EN LIGNE"}) do
-		local x=(i-1)/3
-		text(metrics,"MetricLabel"..i,labelName,9,UDim2.new(x,18,0,13),UDim2.new(1/3,-26,0,17),C.muted)
-		metricValues[i]=text(metrics,"MetricValue"..i,"--",20,UDim2.new(x,18,0,33),UDim2.new(1/3,-26,0,28))
+	text(welcome,"Username","@"..player.Name,11,UDim2.fromOffset(66,34),UDim2.new(1,-216,0,19),C.secondary)
+	local sessionLabel=text(welcome,"SessionLine","Session   00:00:00",11,UDim2.new(1,-144,0,34),UDim2.fromOffset(128,19),C.secondary)
+	sessionLabel.TextXAlignment=Enum.TextXAlignment.Right
+	local metrics=tile(homeList,"SessionMetrics",297,2)
+	local updateSession
+	do
+		-- Tiago / Obsidian • Session. Local values only, no network requests.
+		local function mountSession(root, connect, notify)
+		    local rgb, box, at = Color3.fromRGB, UDim2.new, UDim2.fromOffset
+		    local white, soft, gray = rgb(245,245,247), rgb(186,186,197), rgb(155,155,168)
+		    local ink, bed, line, raised = rgb(10,10,11), rgb(15,15,17), rgb(44,44,50), rgb(34,34,39)
+		    local mint, warm = rgb(135,234,201), rgb(255,195,131)
+		    root:SetAttribute("ObsidianManaged",true)
+		    local function make(kind,parent,name,props)
+		        local obj = Instance.new(kind)
+		        obj.Name = name
+		        for k,v in pairs(props) do obj[k] = v end
+		        obj.Parent = parent
+		        return obj
+		    end
+		    local function round(obj,r)
+		        make("UICorner",obj,"Radius",{CornerRadius=UDim.new(0,r)})
+		    end
+		    local function block(parent,name,pos,size,color)
+		        return make("Frame",parent,name,{Position=pos,Size=size,BackgroundColor3=color,BorderSizePixel=0})
+		    end
+		    local function label(parent,name,value,pos,size,pt,color,bold)
+		        return make("TextLabel",parent,name,{
+		            Text=value,Position=pos,Size=size,TextSize=pt,TextColor3=color,
+		            Font=bold and Enum.Font.GothamBold or Enum.Font.GothamMedium,
+		            BackgroundTransparency=1,TextXAlignment=Enum.TextXAlignment.Left,
+		            TextTruncate=Enum.TextTruncate.AtEnd,AutoLocalize=false,BorderSizePixel=0,
+		        })
+		    end
+		    local function button(parent,name,value,pos,size)
+		        local b = make("TextButton",parent,name,{
+		            Text=value,Position=pos,Size=size,Font=Enum.Font.GothamMedium,
+		            TextSize=11,TextColor3=white,BackgroundColor3=raised,AutoButtonColor=true,
+		            BorderSizePixel=0,AutoLocalize=false,
+		        })
+		        round(b,7)
+		        return b
+		    end
+		    local function colorButton(b,on)
+		        b.BackgroundColor3 = on and white or raised
+		        b.TextColor3 = on and ink or soft
+		    end
+
+		    local count, capacity = 40, 256
+		    local history, cursor, used, selected, span = {}, 0, 0, 1, 30
+		    local frozen, focus, latest, clock = nil, nil, nil, 0
+		    local bars, values, controls, captions, buckets = {}, {}, {}, {}, {}
+		    local function format(v)
+		        if v == nil then return "—" end
+		        return tostring(math.floor(v+.5)) .. (selected==2 and " ms" or "")
+		    end
+		    local function record(now,fps,ping,players)
+		        cursor = cursor % capacity + 1
+		        used = math.min(capacity, used+1)
+		        local s = history[cursor] or {}
+		        s.t,s[1],s[2],s[3] = now,fps,ping,players
+		        history[cursor], latest = s,s
+		    end
+		    local function snapshot()
+		        local copy = {t=clock}
+		        for i=1,used do
+		            local sample = history[(cursor-i)%capacity+1]
+		            if sample.t <= clock-120 then break end
+		            copy[i] = {t=sample.t,sample[1],sample[2],sample[3]}
+		        end
+		        frozen = copy
+		    end
+
+		    local tabs = block(root,"Metrics",at(12,12),box(1,-24,0,58),bed)
+		    round(tabs,9)
+		    for i,title in ipairs({"FPS","LATENCE","JOUEURS"}) do
+		        local b = button(tabs,"Metric"..i,"",box((i-1)/3,3,0,3),box(1/3,-6,1,-6))
+		        controls[i] = b
+		        captions[i] = label(b,"Unit",title,at(10,4),box(1,-16,0,16),10,gray,true)
+		        values[i] = label(b,"Reading","—",at(10,19),box(1,-14,0,29),19,white,true)
+		    end
+		    local light = block(root,"Light",at(16,91),at(7,7),mint)
+		    round(light,4)
+		    local status = label(root,"LiveState","EN DIRECT",at(30,79),box(1,-212,0,31),10,soft,true)
+		    local short = button(root,"ShortWindow","30 s",box(1,-179,0,80),at(45,28))
+		    local long = button(root,"LongWindow","2 min",box(1,-130,0,80),at(49,28))
+		    local hold = button(root,"Freeze","Figer",box(1,-77,0,80),at(65,28))
+		    local plot = button(root,"History","",at(12,118),box(1,-24,0,71))
+		    plot.BackgroundColor3,plot.AutoButtonColor = bed,false
+		    local chart = block(plot,"Columns",at(8,7),box(1,-16,1,-14),bed)
+		    chart.BackgroundTransparency = 1
+		    for i=0,2 do
+		        local grid = block(chart,"Grid"..i,box(0,0,i*.5,-1),box(1,0,0,1),line)
+		        grid.BackgroundTransparency = .45
+		    end
+		    for i=1,count do
+		        local bar = block(chart,"Point"..i,box((i-1)/count,1,1,0),box(1/count,-2,0,2),line)
+		        bar.AnchorPoint = Vector2.new(0,1)
+		        bar.ZIndex = 2
+		        bars[i],buckets[i] = bar,{}
+		    end
+		    local empty = label(plot,"NoSamples","Mesure en cours…",at(0,0),box(1,0,1,0),11,soft,false)
+		    empty.TextXAlignment,empty.ZIndex = Enum.TextXAlignment.Center,3
+		    local summary = label(root,"Summary","",at(14,191),box(1,-28,0,27),11,soft,false)
+		    local function render()
+		        local recent = frozen and frozen[1] or latest
+		        for i=1,3 do
+		            local v = recent and recent[i]
+		            values[i].Text = v and (tostring(math.floor(v+.5)) .. (i==2 and " ms" or "")) or "—"
+		            controls[i].BackgroundColor3 = i==selected and white or bed
+		            captions[i].TextColor3 = i==selected and rgb(79,79,89) or gray
+		            values[i].TextColor3 = i==selected and ink or white
+		        end
+		        colorButton(short,span==30)
+		        colorButton(long,span==120)
+		        light.BackgroundColor3 = frozen and warm or mint
+		        status.Text = frozen and "FIGÉ" or "EN DIRECT"
+		        hold.Text = frozen and "Direct" or "Figer"
+		        colorButton(hold,frozen~=nil)
+		        local t = frozen and frozen.t or clock
+		        local minimum,maximum,sum,n = math.huge,0,0,0
+		        for i=1,count do
+		            local b = buckets[i]
+		            b.sum,b.n = 0,0
+		        end
+		        for i=1,(frozen and #frozen or used) do
+		            local sample = frozen and frozen[i] or history[(cursor-i)%capacity+1]
+		            local elapsed = t-sample.t
+		            if elapsed >= span then break end
+		            local v = sample[selected]
+		            if v ~= nil then
+		                local b = buckets[count-math.floor(elapsed*count/span)]
+		                b.sum,b.n = b.sum+v,b.n+1
+		                sum,n = sum+v,n+1
+		                minimum,maximum = math.min(minimum,v),math.max(maximum,v)
+		            end
+		        end
+		        empty.Visible = n==0
+		        empty.Text = selected==2 and "Latence indisponible" or "Mesure en cours…"
+		        for i,bar in ipairs(bars) do
+		            local b = buckets[i]
+		            local value = b.n>0 and b.sum/b.n or 0
+		            local ratio = value/math.max(1,maximum)
+		            bar.Size = box(1/count,-2,.94*ratio,2)
+		            bar.BackgroundColor3 = focus==i and warm or b.n==0 and line or (i==count and mint or white)
+		            bar.BackgroundTransparency = (focus==i or i==count or b.n==0) and 0 or .68-.49*i/count
+		        end
+		        if focus then
+		            local b = buckets[focus]
+		            local from = (count-focus+1)*span/count
+		            local to = (count-focus)*span/count
+		            summary.Text = string.format("−%.1f à −%.1f s   ·   %s",from,to,
+		                b.n==0 and "Aucune mesure" or "Moy. "..format(b.sum/b.n))
+		        elseif n>0 then
+		            summary.Text = "Min  "..format(minimum).."     ·     Moy.  "..format(sum/n).."     ·     Max  "..format(maximum)
+		        else
+		            summary.Text = "En attente de données"
+		        end
+		    end
+		    for i,b in ipairs(controls) do
+		        connect(b.Activated,function() selected=i; focus=nil; render() end)
+		    end
+		    connect(short.Activated,function() span=30; focus=nil; render() end)
+		    connect(long.Activated,function() span=120; focus=nil; render() end)
+		    connect(hold.Activated,function()
+		        if frozen then frozen=nil elseif latest then snapshot() end
+		        focus=nil
+		        render()
+		    end)
+		    connect(plot.Activated,function(input)
+		        if not latest or chart.AbsoluteSize.X<1 then return end
+		        if not frozen then snapshot() end
+		        local ratio = .99
+		        if input and (input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch) then
+		            ratio = (input.Position.X-chart.AbsolutePosition.X)/chart.AbsoluteSize.X
+		        end
+		        local i = math.max(1,math.min(count,math.floor(ratio*count)+1))
+		        if focus==i then focus=nil else focus=i end
+		        render()
+		    end)
+
+		    -- The deadline uses a monotonic clock, even while the panel is hidden.
+		    block(root,"Divider",at(14,219),box(1,-28,0,1),line)
+		    local presets,index = {15,25,45,60},2
+		    local remaining,deadline,finished = presets[index]*60,nil,false
+		    local timerTitle = label(root,"Reminder","RAPPEL DE PAUSE",at(15,228),box(1,-235,0,17),9,gray,true)
+		    local timer = label(root,"Countdown","25:00",at(14,243),box(1,-226,0,28),20,white,true)
+		    local duration = button(root,"Duration","25 min",box(1,-204,0,234),at(62,32))
+		    local toggle = button(root,"Start","Démarrer",box(1,-137,0,234),at(81,32))
+		    local reset = button(root,"Reset","RAZ",box(1,-51,0,234),at(39,32))
+		    local track = block(root,"Track",at(15,280),box(1,-30,0,3),line)
+		    local progress = block(track,"Elapsed",at(0,0),box(0,0,1,0),mint)
+		    local function showTime()
+		        local seconds = math.ceil(remaining)
+		        timer.Text = string.format("%02d:%02d",math.floor(seconds/60),seconds%60)
+		        timerTitle.Text = finished and "PAUSE !" or "RAPPEL DE PAUSE"
+		        timer.TextColor3 = finished and warm or white
+		        progress.Size = box(1-remaining/(presets[index]*60),0,1,0)
+		        duration.Text = presets[index].." min"
+		        duration.Active = not deadline and (finished or remaining==presets[index]*60)
+		        duration.Selectable = duration.Active
+		        duration.TextColor3 = duration.Active and white or gray
+		        toggle.Text = deadline and "Pause" or finished and "Relancer" or remaining<presets[index]*60 and "Reprendre" or "Démarrer"
+		        colorButton(toggle,not deadline)
+		    end
+		    local function tickTime(now)
+		        if not deadline then return end
+		        remaining = math.max(0,deadline-now)
+		        if remaining==0 then
+		            finished,deadline = true,nil
+		            showTime()
+		            notify("C’est le moment de faire une pause.")
+		        end
+		    end
+		    local function clear()
+		        remaining,deadline,finished = presets[index]*60,nil,false
+		        showTime()
+		    end
+		    connect(duration.Activated,function()
+		        if duration.Active then index=index%#presets+1; clear() end
+		    end)
+		    connect(toggle.Activated,function()
+		        local now = os.clock()
+		        if deadline then
+		            tickTime(now)
+		            deadline=nil
+		        else
+		            if finished then clear() end
+		            deadline=now+remaining
+		        end
+		        showTime()
+		    end)
+		    connect(reset.Activated,clear)
+		    render()
+		    showTime()
+		    return function(now,fps,ping,players,visible)
+		        clock = now
+		        record(now,fps,ping,players)
+		        tickTime(now)
+		        if visible then
+		            if not frozen then render() end
+		            showTime()
+		        end
+		    end
+		end
+		updateSession=mountSession(metrics,connect,function(message)
+			if Config.notify then Config.notify(message,"info") end
+		end)
 	end
 	local quick=tile(homeList,"QuickAccess",120,3)
-	text(quick,"Title","A portee de main",13,UDim2.fromOffset(18,13),UDim2.new(1,-36,0,22))
+	text(quick,"Title","À portée de main",13,UDim2.fromOffset(18,13),UDim2.new(1,-36,0,22))
 	for i,entry in ipairs({{"Main","Personnage","user"},{"Server","Serveurs","globe"},{"Profil","Mon profil","user"}}) do
 		local b=press(quick,"Quick_"..entry[1],entry[2],UDim2.new(1/3,-16,0,48),UDim2.new((i-1)/3,12,0,53),function() selectTab(entry[1],table.find(tabNames,entry[1])) end)
 		b.BackgroundColor3=C.bg;b.TextSize=11
@@ -8843,9 +9082,9 @@ end
 	end
 	selectTab=function(name,index)
 		if name=="Tools" then name="Utility" elseif name=="Jeux" then name="World" elseif name=="Combat" then name="Aim" end
-		name=name or "Home";if name=="Home" then name="Profil" end;if not names[name] then return end
+		name=name or "Home";if not names[name] then return end
 		View.page=name
-		local group=groups[owner[name] or 1];View.last[group.id]=name
+		local group=groups[owner[name] or 1];if owner[name] then View.last[group.id]=name end
 		local actual=name=="Home" and "Main" or name
 		legacySelect(actual,index or table.find(tabNames,actual) or 1)
 		for key,page in pairs(pages) do page.Visible=key==name and name~="Profil" end
@@ -8935,6 +9174,7 @@ end
 	connect(UserInputService.InputBegan,function(input,processed)
     if Config.shortcutCapturing or os.clock()<(Config.shortcutCaptureUntil or 0) then return end
 		if unloaded or listeningTarget then return end
+        if gui:GetAttribute("PhotoMode") or gui:GetAttribute("RadialOpen") or gui:GetAttribute("PersonalizationModal") or gui:GetAttribute("RadialCustomizationModal") or gui:GetAttribute("RadialStartupModal") then return end
 		if input.KeyCode==Enum.KeyCode.K and (UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)) then Config.openSearch()
 		elseif not processed and input.KeyCode==Enum.KeyCode.Escape and not UserInputService:GetFocusedTextBox() then Config.shellToggle(false) end
 	end)
@@ -8958,14 +9198,18 @@ end
 		local ok,ping=pcall(function() return player:GetNetworkPing()*1000 end)
 		local pingText=ok and (math.round(ping).." ms") or "-- ms"
 		islandStats.Text=fps.." FPS";islandPing.Text=pingText
+		local now=os.clock()
+		local onHome=View.open and home.Visible and main.Visible and gui.Enabled
+		updateSession(now,fps,ok and ping or nil,#Players:GetPlayers(),onHome and metrics.Visible)
 		if View.open then
-			metricValues[1].Text,metricValues[2].Text,metricValues[3].Text=tostring(fps),pingText,tostring(#Players:GetPlayers())
 			Config.refreshIdentity()
-			local minutes=math.floor((os.clock()-View.started)/60)
-			sessionLabel.Text="SESSION EN COURS  /  "..minutes.." min"
+		end
+		if onHome then
+			local elapsed=math.max(0,math.floor(now-View.started))
+			sessionLabel.Text=string.format("Session   %02d:%02d:%02d",math.floor(elapsed/3600),math.floor(elapsed/60)%60,elapsed%60)
 			menuHint.Text=(Config.shortcutNameFor and Config.shortcutNameFor("Menu") or toggleKey.Name).." : menu   ·   F2 / Ctrl + K : rechercher"
 			local features=Config.activeFeatures and Config.activeFeatures() or {}
-			activeText.Text=#features==0 and "Aucune fonction active. Tout est pret." or table.concat(features,"  ·  ")
+			activeText.Text=#features==0 and "Aucune fonction active." or table.concat(features,"  ·  ")
 		end
 	end)
 	do
@@ -8977,7 +9221,7 @@ end
 	end
 	glass(main,.14);glass(dock,.14);glass(island,.14)
 	for _,root in ipairs({pageHolder,panelHeader}) do for _,o in ipairs(root:GetDescendants()) do
-		if o:IsA("Frame") and o.BackgroundTransparency<.95 then glass(o,.28) end
+		if o:IsA("Frame") and o.BackgroundTransparency<.95 and not o:IsDescendantOf(metrics) then glass(o,.28) end
 	end end
 	-- Removed options are also omitted from the searchable index.
 	local removed=setmetatable({},{__mode="k"})
@@ -10227,290 +10471,5563 @@ local entry={id="tiago.bloxfruits",name="Blox Fruits",gameName="Blox Fruits",ico
 return {version=1,games={},universes={[994732206]={entry}},scripts={entry}}
 
 ]=======],"@TiagoGameScripts.lua"))()
-    Config.builtinGameScripts={{id="tiago.catalogavatar",name="Catalog Avatar",gameName="Catalog Avatar Creator",iconUniverseId=2711375305,universeIds={2711375305},description="Avatar visible : aperçu 3D, copie locale, restauration et IDs des objets.",searchTerms="avatar visible copier tenue publique aperçu inspecter restaurer IDs accessoires",run=assert(loadstring([=====[
--- Catalog Avatar Creator: public in-session appearance tools.
+    Config.builtinGameScripts={{id="tiago.catalogavatar",name="Catalog Avatar",gameName="Catalog Avatar Creator",iconUniverseId=2711375305,universeIds={2711375305},description="Avatar Saver : apercu 3D, sauvegarde des tenues et interface Obsidian.",searchTerms="avatar sauvegarde tenue outfit joueur animation catalog",run=assert(loadstring([=====[
+-- Catalog Avatar replacement adapted from the user attachment.
 return function(context)
-    local Players=game:GetService("Players")
-    local Input=game:GetService("UserInputService")
-    local Run=game:GetService("RunService")
-    local player=Players.LocalPlayer
-    local host=context.host or {}
-    local theme=context.theme or {}
-    local color={bg=theme.bg or Color3.fromRGB(13,14,20),surface=theme.surface or Color3.fromRGB(26,27,36),text=theme.text or Color3.fromRGB(244,243,250),muted=theme.muted or Color3.fromRGB(169,168,188),accent=theme.accent or Color3.fromRGB(228,228,231)}
-    local previous=player.PlayerGui:FindFirstChild("TiagoCatalogAvatar")
-    if previous then previous:Destroy() end
-    local gui=Instance.new("ScreenGui");gui.Name="TiagoCatalogAvatar";gui.ResetOnSpawn=false;gui.DisplayOrder=2147483646;gui.Parent=player.PlayerGui
-    local alive=true;local revision=0;local selected=nil;local previewModel=nil;local description=nil
-    local connections={};local itemIds={}
-    local function connect(signal,fn) local c=signal:Connect(fn);connections[#connections+1]=c;return c end
-    local function make(class,parent,name,properties)
-        local object=Instance.new(class);object.Name=name
-        for key,value in pairs(properties or {}) do object[key]=value end
-        object.Parent=parent;return object
-    end
-    local function round(object,radius) make("UICorner",object,"Corner",{CornerRadius=UDim.new(0,radius)}) end
-    local function label(parent,name,value,size,position,dimensions)
-        return make("TextLabel",parent,name,{Text=value,Font=Enum.Font.GothamMedium,TextSize=size,TextColor3=color.text,TextXAlignment=Enum.TextXAlignment.Left,BackgroundTransparency=1,Position=position,Size=dimensions,TextTruncate=Enum.TextTruncate.AtEnd})
-    end
-    local panel=make("Frame",gui,"Panel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(430,668),BackgroundColor3=color.bg,BorderSizePixel=0});round(panel,16)
-    local scale=make("UIScale",panel,"Fit",{Scale=1})
-    make("UIStroke",panel,"Border",{Color=color.accent,Thickness=1,Transparency=.6})
-    label(panel,"Title","Catalog Avatar",21,UDim2.fromOffset(18,16),UDim2.new(1,-74,0,28))
-    label(panel,"Subtitle","Avatar visible · repli local si le jeu refuse le port",11,UDim2.fromOffset(18,46),UDim2.new(1,-36,0,20)).TextColor3=color.muted
-    local status=label(panel,"Status","Choisis un joueur pour charger son avatar.",11,UDim2.new(0,18,1,-46),UDim2.new(1,-36,0,34));status.TextWrapped=true
-    local function report(message) if alive then status.Text=message end end
-    local function button(parent,name,text,pos,size,callback)
-        local b=make("TextButton",parent,name,{Text=text,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=12,TextColor3=color.text,BackgroundColor3=color.surface,BorderSizePixel=0,AutoButtonColor=false});round(b,9)
-        connect(b.Activated,callback);return b
-    end
-    button(panel,"Close","×",UDim2.new(1,-46,0,16),UDim2.fromOffset(28,28),function() gui:Destroy() end)
-    local view=make("ViewportFrame",panel,"AvatarPreview",{Position=UDim2.fromOffset(18,80),Size=UDim2.new(1,-36,0,246),BackgroundColor3=color.surface,BackgroundTransparency=0,BorderSizePixel=0,Ambient=Color3.fromRGB(190,190,200),LightColor=Color3.new(1,1,1),LightDirection=Vector3.new(-1,-1,-1)});round(view,12)
-    local world=make("WorldModel",view,"World",{})
-    local camera=make("Camera",view,"Camera",{FieldOfView=35});view.CurrentCamera=camera
-    local orbit={yaw=0,pitch=math.rad(7),zoom=1,focus=Vector3.zero,distance=10,dirty=false}
-    local orbitPointer=nil
-    local orbitLast=nil
-    local function updateCamera()
-        if not previewModel then return end
-        local direction=Vector3.new(math.sin(orbit.yaw)*math.cos(orbit.pitch),math.sin(orbit.pitch),-math.cos(orbit.yaw)*math.cos(orbit.pitch))
-        camera.CFrame=CFrame.lookAt(orbit.focus+direction*orbit.distance*orbit.zoom,orbit.focus)
-        orbit.dirty=false
-    end
-    local function zoomBy(amount)
-        orbit.zoom=math.clamp(orbit.zoom+amount,.55,2.2);updateCamera()
-    end
-    local previewControls=make("Frame",panel,"PreviewControls",{Position=UDim2.new(1,-124,0,92),Size=UDim2.fromOffset(104,28),BackgroundTransparency=1,ZIndex=2,Active=true})
-    button(previewControls,"ZoomOut","-",UDim2.new(),UDim2.fromOffset(28,28),function() zoomBy(.15) end)
-    button(previewControls,"ZoomIn","+",UDim2.fromOffset(36,0),UDim2.fromOffset(28,28),function() zoomBy(-.15) end)
-    button(previewControls,"ResetView","↺",UDim2.fromOffset(72,0),UDim2.fromOffset(28,28),function() orbit.yaw=0;orbit.pitch=math.rad(7);orbit.zoom=1;updateCamera() end)
-    view.Active=true
-    connect(view.InputBegan,function(input)
-        if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then orbitPointer=input;orbitLast=input.Position end
-    end)
-    connect(view.InputChanged,function(input)
-        if input.UserInputType==Enum.UserInputType.MouseWheel then zoomBy(-input.Position.Z*.1) end
-    end)
-    connect(Input.InputChanged,function(input)
-        if not orbitPointer then return end
-        if input==orbitPointer or (orbitPointer.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement) then
-            local delta=input.Position-orbitLast;orbitLast=input.Position
-            orbit.yaw=orbit.yaw-delta.X*.012;orbit.pitch=math.clamp(orbit.pitch+delta.Y*.01,-1.1,1.1);orbit.dirty=true
-        end
-    end)
-    connect(Input.InputEnded,function(input)
-        if orbitPointer and (input==orbitPointer or (orbitPointer.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseButton1)) then orbitPointer=nil end
-    end)
-    connect(Input.WindowFocusReleased,function() orbitPointer=nil end)
-    connect(Run.RenderStepped,function() if orbit.dirty then updateCamera() end end)
+local vars = {};
 
-    local selectedLabel=label(panel,"Selected","Aucun joueur sélectionné",13,UDim2.fromOffset(18,332),UDim2.new(1,-36,0,24))
-    local search=make("TextBox",panel,"PlayerSearch",{Text="",PlaceholderText="Nom ou @pseudo dans le serveur",ClearTextOnFocus=false,TextXAlignment=Enum.TextXAlignment.Left,Position=UDim2.fromOffset(18,362),Size=UDim2.new(1,-36,0,32),BackgroundColor3=color.surface,TextColor3=color.text,PlaceholderColor3=color.muted,Font=Enum.Font.GothamMedium,TextSize=12,BorderSizePixel=0});round(search,9)
-    make("UIPadding",search,"Inset",{PaddingLeft=UDim.new(0,12),PaddingRight=UDim.new(0,12)})
-    local list=make("ScrollingFrame",panel,"PlayerList",{Position=UDim2.fromOffset(18,402),Size=UDim2.new(1,-36,0,92),CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=color.accent})
-    make("UIListLayout",list,"Flow",{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder})
-    local function clearPreview()
-        if previewModel then previewModel:Destroy();previewModel=nil end
-        if description then description:Destroy();description=nil end
-        itemIds={}
-    end
-    local function loadAvatar(plr,applyCopy)
-        revision=revision+1;local token=revision
-        clearPreview();selected=plr;selectedLabel.Text=plr.DisplayName.."  @"..plr.Name;report("Chargement de l’avatar affiché…")
-        task.spawn(function()
-            local desc,model
-            local ok,err=pcall(function()
-                assert(plr.Parent==Players,"Le joueur a quitté la session.")
-                local character=plr.Character
-                assert(character and character:FindFirstChild("HumanoidRootPart"),"Le personnage est indisponible.")
-                local previous=character.Archivable;character.Archivable=true
-                local cloned,value=pcall(character.Clone,character)
-                character.Archivable=previous
-                assert(cloned and value,"La copie de l’avatar est indisponible.")
-                model=value
-                for _,object in ipairs(model:GetDescendants()) do
-                    if object:IsA("LuaSourceContainer") or object:IsA("Tool") or object:IsA("BillboardGui") or object:IsA("SurfaceGui") then object:Destroy()
-                    elseif object:IsA("BasePart") then
-                        object.Anchored=true;object.CanCollide=false;object.CanTouch=false;object.CanQuery=false
-                        if object:GetAttribute("TiagoCostumeHidden") then object.Transparency=1 end
-                        object.LocalTransparencyModifier=0
-                    end
-                end
-                local humanoid=character:FindFirstChildOfClass("Humanoid")
-                if humanoid then local got,value=pcall(humanoid.GetAppliedDescription,humanoid);if got then desc=value end end
-            end)
-            if not alive or token~=revision then if desc then desc:Destroy() end;if model then model:Destroy() end;return end
-            if not ok then if desc then desc:Destroy() end;if model then model:Destroy() end;report(tostring(err):sub(1,130));return end
-            description=desc;previewModel=model
-            model.Parent=world;model:PivotTo(CFrame.new())
-            local center,extent=model:GetBoundingBox()
-            orbit.focus=center.Position;orbit.distance=math.max(extent.Y,extent.X)*1.8;updateCamera()
-            local seen={}
-            local function add(id) id=tonumber(id);if id and id>0 and not seen[id] then seen[id]=true;itemIds[#itemIds+1]=tostring(id) end end
-            if desc then
-                -- Optional public appearance metadata must never block the visible copy.
-                local got,accessories=pcall(desc.GetAccessories,desc,true)
-                if got and type(accessories)=="table" then
-                    for _,accessory in ipairs(accessories) do add(accessory.AssetId) end
-                end
-                for _,key in ipairs({"Shirt","Pants","GraphicTShirt","Face","Head","Torso","LeftArm","RightArm","LeftLeg","RightLeg"}) do
-                    local readable,value=pcall(function() return desc[key] end)
-                    if readable then add(value) end
-                end
-            end
-            if applyCopy then
-                local copied,message=pcall(host.applyPublicAvatarModel,model)
-                report(copied and "Avatar visible copié localement : toi seul vois ce changement." or tostring(message):sub(1,130))
-            else report("Aperçu de l’apparence actuellement affichée. Copier sur moi applique cette tenue localement.") end
-        end)
-    end
-    local rows={}
-    local empty=label(list,"NoPlayers","Aucun joueur trouvé",12,UDim2.new(),UDim2.new(1,-6,0,32));empty.LayoutOrder=10000;empty.Visible=false
-    local function filterPlayers()
-        local query=search.Text:lower():match("^%s*(.-)%s*$");local count=0
-        for plr,row in pairs(rows) do
-            row.Visible=(plr.DisplayName.." @"..plr.Name):lower():find(query,1,true)~=nil
-            if row.Visible then count=count+1 end
-        end
-        empty.Visible=count==0
-    end
-    local function renderPlayers()
-        if not alive then return end
-        for _,row in pairs(rows) do row:Destroy() end;rows={}
-        local players=Players:GetPlayers();table.sort(players,function(a,b) return a.Name:lower()<b.Name:lower() end)
-        for i,plr in ipairs(players) do
-            local b=button(list,"Player_"..plr.UserId,plr.DisplayName.."  @"..plr.Name,UDim2.new(),UDim2.new(1,-6,0,32),function() loadAvatar(plr) end)
-            b.LayoutOrder=i;b.TextXAlignment=Enum.TextXAlignment.Left
-            make("UIPadding",b,"Inset",{PaddingLeft=UDim.new(0,10)});rows[plr]=b
-        end
-        filterPlayers()
-    end
-    connect(search:GetPropertyChangedSignal("Text"),function() list.CanvasPosition=Vector2.zero;filterPlayers() end)
-    local function localWear(plr)
-        if not alive then return end
-        if type(host.applyPublicAvatarModel)~="function" then
-            report("Copie locale indisponible : relance la dernière version du menu.")
-            return
-        end
-        loadAvatar(plr,true)
-    end
-    local nativeBusy=false
-    local function nativeWear(plr)
-        if nativeBusy then report("Une demande est déjà en cours.");return end
-        local function findButton()
-            local screen=player.PlayerGui:FindFirstChild("ViewPlayer")
-            local main=screen and screen:FindFirstChild("Main")
-            local menu=main and main:FindFirstChild("Menu")
-            local top=menu and menu:FindFirstChild("TopBar")
-            local name=top and top:FindFirstChild("PlayerName")
-            local list=menu and menu:FindFirstChild("ScrollingFrame")
-            local button=list and list:FindFirstChild("WearOutfit")
-            if not name or not button or not button:IsA("GuiButton") or not button.Active then return nil end
-            local username=name.Text:gsub("<.->",""):gsub("^%s*@?",""):gsub("%s*$",""):lower()
-            if username~=plr.Name:lower() then return nil end
-            local object=button
-            while object and object~=player.PlayerGui do
-                if object:IsA("GuiObject") and not object.Visible then return nil end
-                if object:IsA("ScreenGui") and not object.Enabled then return nil end
-                object=object.Parent
-            end
-            if button.AbsoluteSize.X<1 or button.AbsoluteSize.Y<1 then return nil end
-            return button
-        end
-        if not findButton() then localWear(plr);return end
-        nativeBusy=true
-        task.spawn(function()
-            local enabled=gui.Enabled
-            local menuGui=host.gui
-            local menuEnabled=menuGui and menuGui.Parent and menuGui.Enabled
-            gui.Enabled=false
-            if menuEnabled then menuGui.Enabled=false end
-            local ok,err=pcall(function()
-                game:GetService("RunService").RenderStepped:Wait()
-                assert(alive and plr.Parent==Players,"Le joueur ou la fenêtre est indisponible.")
-                local button=findButton();assert(button,"La fiche du joueur a changé.")
-                local center=button.AbsolutePosition+button.AbsoluteSize/2
-                local objects=player.PlayerGui:GetGuiObjectsAtPosition(center.X,center.Y)
-                assert(objects[1] and (objects[1]==button or objects[1]:IsDescendantOf(button)),"La fiche est recouverte par une autre fenêtre.")
-                local input=game:GetService("VirtualInputManager")
-                local screen=button:FindFirstAncestorWhichIsA("ScreenGui")
-                local inset=screen and not screen.IgnoreGuiInset and game:GetService("GuiService"):GetGuiInset() or Vector2.zero
-                input:SendMouseButtonEvent(center.X+inset.X,center.Y+inset.Y,0,true,game,0)
-                game:GetService("RunService").RenderStepped:Wait()
-                input:SendMouseButtonEvent(center.X+inset.X,center.Y+inset.Y,0,false,game,0)
-            end)
-            if gui.Parent then gui.Enabled=enabled end
-            if menuEnabled and menuGui.Parent then menuGui.Enabled=menuEnabled end
-            nativeBusy=false
-            if ok then
-                if type(host.restoreAvatar)=="function" then pcall(host.restoreAvatar) end
-                report("Action Wear Outfit demandée au jeu. Si elle est refusée, utilise Copie locale.")
-            else
-                localWear(plr)
-            end
-        end)
-    end
+vars.success, vars.err = pcall(function()
 
-    local copy=button(panel,"CopyVisibleAvatar","Copie locale",UDim2.fromOffset(18,546),UDim2.new(.5,-23,0,32),function()
-        if not selected then report("Choisis un joueur.");return end
-        localWear(selected)
-    end)
-    button(panel,"RestoreAvatar","Restaurer",UDim2.new(.5,5,0,546),UDim2.new(.5,-23,0,32),function()
-        if type(host.restoreAvatar)=="function" then local ok=pcall(host.restoreAvatar);report(ok and "Avatar Roblox restauré." or "Restauration indisponible.") end
-    end)
-    button(panel,"InspectAvatar","Inspecter",UDim2.fromOffset(18,586),UDim2.new(.5,-23,0,28),function()
-        if not selected then report("Choisis un joueur.");return end
-        local ok=pcall(function() game:GetService("GuiService"):InspectPlayerFromUserId(selected.UserId) end)
-        if not ok then report("Inspection indisponible.") end
-    end)
-    button(panel,"CopyItemIds","Copier les IDs",UDim2.new(.5,5,0,586),UDim2.new(.5,-23,0,28),function()
-        if #itemIds==0 then report("Les IDs sont indisponibles ; la copie visible reste utilisable.");return end
-        if type(setclipboard)~="function" then report("Presse-papiers indisponible.");return end
-        local ok=pcall(setclipboard,table.concat(itemIds,", "));report(ok and "IDs copiés." or "Copie impossible.")
-    end)
-    local wear=button(panel,"WearInGame","Porter / copie locale",UDim2.fromOffset(18,506),UDim2.new(1,-36,0,32),function()
-        if not selected then report("Choisis un joueur.");return end
-        nativeWear(selected)
-    end)
-    wear.BackgroundColor3=color.accent;wear.TextColor3=Color3.fromRGB(20,15,30)
-    local drag=nil
-    local function clampCenter(center)
-        local size=gui.AbsoluteSize;local half=panel.AbsoluteSize/2
-        return Vector2.new(math.clamp(center.X,half.X+8,math.max(half.X+8,size.X-half.X-8)),math.clamp(center.Y,half.Y+8,math.max(half.Y+8,size.Y-half.Y-8)))
+vars.getService = function(name)	local ok, service = pcall(function()
+		local s = game:GetService(name)
+		return (type(cloneref) == "function") and cloneref(s) or s
+	end)
+	return ok and service or game:GetService(name)
+end
+
+vars.UI_FONT_FAMILY = "rbxasset://fonts/families/BuilderExtended.json"
+vars.UI_WEIGHT = Enum.FontWeight.SemiBold
+_=`why the hell does every text feel off`
+
+vars.Players = vars.getService("Players")
+vars.HttpService = vars.getService("HttpService")
+vars.UserInputService = vars.getService("UserInputService")
+vars.RunService = vars.getService("RunService")
+vars.ContentProvider = vars.getService("ContentProvider")
+vars.TweenService = vars.getService("TweenService")
+vars.Workspace = vars.getService("Workspace")
+vars.CoreGui = vars.getService("CoreGui")
+vars.InsertService = vars.getService("InsertService")
+vars.StarterGui = vars.getService("StarterGui")
+vars.ReplicatedStorage = vars.getService("ReplicatedStorage")
+
+vars.IS_CATALOG_AVATAR_CREATOR = (game.PlaceId == 7041939546)
+vars.CATALOG_EVENTS = vars.ReplicatedStorage:FindFirstChild("Events")
+vars.CATALOG_GUI_REMOTE = vars.CATALOG_EVENTS and vars.CATALOG_EVENTS:FindFirstChild("CatalogGuiRemote")
+vars.SAVED_OUTFITS_REMOTE = vars.CATALOG_EVENTS and vars.CATALOG_EVENTS:FindFirstChild("SavedOutfitsRemote")
+
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+vars.LocalPlayer = vars.Players.LocalPlayer
+while not vars.LocalPlayer do
+	task.wait()
+	vars.LocalPlayer = vars.Players.LocalPlayer
+end
+
+vars.FOLDER_NAME = "Avatar Saver v2"
+vars.FILE_PATH = vars.FOLDER_NAME .. "/SavedAvatars.json"
+vars.SETTINGS_FILE_PATH = vars.FOLDER_NAME .. "/Settings.json"
+vars.DEFAULT_SETTINGS = {
+	autoLoadAvatar = false,
+	hideBind = "RightShift",
+	theme = "Original",
+	showUIOnExecution = true,
+	lastAvatar = nil,
+	lastMethod = "normal"
+}
+vars.settings = table.clone(vars.DEFAULT_SETTINGS)
+vars.saveSettings = function()
+	if type(writefile) ~= "function" then return false end
+	pcall(function()
+		if type(makefolder) == "function" then
+			if type(isfolder) == "function" then
+				if not isfolder(vars.FOLDER_NAME) then makefolder(vars.FOLDER_NAME) end
+			else
+				makefolder(vars.FOLDER_NAME)
+			end
+		end
+	end)
+	local ok = pcall(function()
+		writefile(vars.SETTINGS_FILE_PATH, vars.HttpService:JSONEncode(vars.settings))
+	end)
+	return ok
+end
+vars.loadSettings = function()
+	if type(readfile) ~= "function" then return false end
+	local ok, data = pcall(function()
+		if type(isfile) == "function" and not isfile(vars.SETTINGS_FILE_PATH) then return nil end
+		return vars.HttpService:JSONDecode(readfile(vars.SETTINGS_FILE_PATH))
+	end)
+	if not ok or type(data) ~= "table" then return false end
+	for key in pairs(vars.DEFAULT_SETTINGS) do
+		if data[key] ~= nil then vars.settings[key] = data[key] end
+	end
+	if type(data.lastAvatar) == "table" then vars.settings.lastAvatar = data.lastAvatar end
+	if type(vars.settings.autoLoadAvatar) ~= "boolean" then vars.settings.autoLoadAvatar = false end
+	if type(vars.settings.showUIOnExecution) ~= "boolean" then vars.settings.showUIOnExecution = true end
+	if type(vars.settings.hideBind) ~= "string" then vars.settings.hideBind = "RightShift" end
+	if type(vars.settings.theme) ~= "string" then vars.settings.theme = "Original" end
+	if vars.settings.lastMethod ~= "placeholder" then vars.settings.lastMethod = "normal" end
+	return true
+end
+vars.loadSettings()
+if vars.settings.hideBind=="RightShift" then vars.settings.hideBind="F7" end
+vars.AVATARS_FOLDER = "Avatars"
+vars.AVATAR_FILE_PREFIX = "Avatar"
+vars.AVATAR_FILE_EXTENSION = ".ava"
+vars.SCREEN_GUI_NAME = "TiagoCatalogAvatar"
+
+vars.uiFont = function(weight)
+    return Font.fromEnum((weight==Enum.FontWeight.Bold or weight==Enum.FontWeight.SemiBold) and Enum.Font.GothamBold or Enum.Font.GothamMedium)
+end
+
+vars.runtimeConnections = {}
+vars.scriptAlive = true
+vars.tryOnActive = false
+vars.localTryOnModel = nil
+vars.hiddenCharacterParts = {}
+vars.hiddenCharacterDecals = {}
+vars.localTryOnConnections = {}
+vars.localTryOnRootPart = nil
+vars.localTryOnGroundOffset = Vector3.zero
+vars.localTryOnGroundOffsetValid = false
+vars.localTryOnNeutralCloneFeetRootOffsetY = nil
+vars.localTryOnSwimOffset = Vector3.zero
+vars.currentVerticalOffset = Vector3.zero
+vars.localTryOnSeatedHipOffsetLocal = Vector3.zero
+vars.localTryOnSeatedHipOffsetValid = false
+vars.localTryOnSeatTransitionActive = false
+vars.localTryOnSeatTransitionStartLocal = Vector3.zero
+vars.localTryOnSeatTransitionStartedAt = 0
+vars.localTryOnSwimTransitionActive = false
+vars.localTryOnSwimTransitionStart = Vector3.zero
+vars.localTryOnSwimTransitionStartedAt = 0
+vars.localTryOnLastSwimming = false
+vars.localTryOnSeatPart = nil
+vars.localTryOnPositionMode = "Ground"
+vars.localTryOnSeatCalibrationPending = false
+vars.localTryOnSeatCalibrationToken = 0
+vars.localTryOnGroundCalibrationFrames = 0
+vars.localTryOnHiddenInFirstPerson = false
+vars.localTryOnBuilding = false
+vars.localTryOnBuildId = 0
+vars.localTryOnMissingRecoveryPending = false
+vars.localTryOnCollisionParts = {}
+vars.placeholderMode = false
+vars.placeholderR6Active = false
+vars.placeholderR6Building = false
+vars.placeholderR6Backup = nil
+vars.deathConnection = nil
+vars.characterAddedConnection = nil
+vars.searchDebounceThread = nil
+
+vars.activeCloneTracks = {}
+vars.activeCloneStopConnections = {}
+vars.activeCloneEmoteAnimations = {}
+vars.activeEmotePlayerTrack = nil
+vars.animPlayedConnection = nil
+vars.emoteAssetAnimationCache = {}
+
+vars.parseAssetId = function(val)	if not val then return nil end
+	if type(val) == "number" then return val > 0 and val or nil end
+	local digits = string.match(tostring(val), "%d+")
+	return digits and tonumber(digits) or nil
+end
+
+vars.cloneEmoteTable = function(emotes)	local copy = {}
+	if type(emotes) ~= "table" then return copy end
+	for name, ids in pairs(emotes) do
+		if type(name) == "string" and type(ids) == "table" then
+			local idList = {}
+			for _, assetId in ipairs(ids) do
+				local parsed = vars.parseAssetId(assetId)
+				if parsed then idList[#idList + 1] = parsed end
+			end
+			if #idList > 0 then copy[name] = idList end
+		end
+	end
+	return copy
+end
+
+vars.BLUE_NORMAL = Color3.fromRGB(25, 115, 230)
+vars.BLUE_HOVER = Color3.fromRGB(45, 135, 255)
+vars.GREEN_NORMAL = Color3.fromRGB(35, 175, 80)
+vars.GREEN_HOVER = Color3.fromRGB(50, 200, 95)
+
+vars.R6_DEFAULTS = {
+	Idle = "rbxassetid://180435571",
+	Walk = "rbxassetid://180426354",
+	Run = "rbxassetid://180426354",
+	Jump = "rbxassetid://125750702",
+	Fall = "rbxassetid://180436148",
+	Climb = "rbxassetid://180436334",
+	Swim = "rbxassetid://180426354",
+	SwimIdle = "rbxassetid://180435571",
+	Sit = "rbxassetid://178130996"
+}
+
+vars.R15_DEFAULTS = {
+	Idle = "rbxassetid://507766388",
+	Walk = "rbxassetid://913403211",
+	Run = "rbxassetid://913384386",
+	Jump = "rbxassetid://507765000",
+	Fall = "rbxassetid://507767968",
+	Climb = "rbxassetid://507765644",
+	Swim = "rbxassetid://913389285",
+	SwimIdle = "rbxassetid://507785072",
+	Sit = "rbxassetid://507768133"
+}
+
+vars.R6_EMOTE_LIBRARY = {
+	wave = { "rbxassetid://128777973" },
+	point = { "rbxassetid://128853357" },
+	dance = {
+		"rbxassetid://182435998",
+		"rbxassetid://182491037",
+		"rbxassetid://182491065"
+	},
+	dance1 = {
+		"rbxassetid://182435998",
+		"rbxassetid://182491037",
+		"rbxassetid://182491065"
+	},
+	dance2 = {
+		"rbxassetid://182436842",
+		"rbxassetid://182491248",
+		"rbxassetid://182491277"
+	},
+	dance3 = {
+		"rbxassetid://182436935",
+		"rbxassetid://182491368",
+		"rbxassetid://182491423"
+	},
+	laugh = { "rbxassetid://129423131" },
+	cheer = { "rbxassetid://129423030" }
+}
+
+vars.R6_EMOTE_LOOPED = {
+	wave = false,
+	point = false,
+	dance = true,
+	dance1 = true,
+	dance2 = true,
+	dance3 = true,
+	laugh = false,
+	cheer = false
+}
+
+vars.PLAYER_LEGACY_EMOTE_IDS = {
+	["507770239"] = "wave",
+	["507770453"] = "point",
+	["507771019"] = "dance",
+	["507771955"] = "dance",
+	["507772104"] = "dance",
+	["507776043"] = "dance2",
+	["507776720"] = "dance2",
+	["507776879"] = "dance2",
+	["507777268"] = "dance3",
+	["507777451"] = "dance3",
+	["507777623"] = "dance3",
+	["507770818"] = "laugh",
+	["507770677"] = "cheer",
+}
+
+for emoteName, assetList in pairs(vars.R6_EMOTE_LIBRARY) do
+	for _, assetId in ipairs(assetList) do
+		local parsed = vars.parseAssetId(assetId)
+		if parsed then vars.PLAYER_LEGACY_EMOTE_IDS[tostring(parsed)] = emoteName end
+	end
+end
+
+vars.previewQueue = {}
+vars.previewQueueRunning = false
+vars.previewQueueGeneration = 0
+vars.previewStates = {}
+
+vars.previewModelCache = {}
+vars.previewCacheOrder = {}
+vars.PREVIEW_CACHE_LIMIT = 24
+
+vars.getPreviewCacheKey = function(data)	if not data then return nil end
+	local stableId = data.Signature or data.FileName or data.UserId or data.Name
+	if stableId ~= nil then
+		return tostring(stableId) .. "|" .. tostring(data.RigType)
+	end
+	local ok, encoded = pcall(function()
+		return vars.HttpService:JSONEncode({
+			Properties = data.Properties,
+			RigType = tostring(data.RigType)
+		})
+	end)
+	if ok and encoded then return encoded end
+	return tostring(data)
+end
+
+vars.clearPreviewModelCache = function()	for key, model in pairs(vars.previewModelCache) do
+		pcall(function() if model then model:Destroy() end end)
+		vars.previewModelCache[key] = nil
+	end
+	table.clear(vars.previewCacheOrder)
+end
+
+vars.touchPreviewCache = function(key)	for i = #vars.previewCacheOrder, 1, -1 do
+		if vars.previewCacheOrder[i] == key then table.remove(vars.previewCacheOrder, i) end
+	end
+	table.insert(vars.previewCacheOrder, key)
+	while #vars.previewCacheOrder > vars.PREVIEW_CACHE_LIMIT do
+		local oldKey = table.remove(vars.previewCacheOrder, 1)
+		local oldModel = vars.previewModelCache[oldKey]
+		vars.previewModelCache[oldKey] = nil
+		pcall(function() if oldModel then oldModel:Destroy() end end)
+	end
+end
+
+vars.wire = function(signal, callback)	local connection = signal:Connect(callback)
+	vars.runtimeConnections[#vars.runtimeConnections + 1] = connection
+	return connection
+end
+
+vars.disconnectConnection = function(connection)	if connection then
+		pcall(function()
+			if connection.Connected then connection:Disconnect() end
+		end)
+	end
+end
+
+vars.setLocalTryOnConnection = function(name, signal, callback)	vars.disconnectConnection(vars.localTryOnConnections[name])
+	if signal and callback then
+		vars.localTryOnConnections[name] = signal:Connect(callback)
+	else
+		vars.localTryOnConnections[name] = nil
+	end
+	return vars.localTryOnConnections[name]
+end
+
+vars.disconnectLocalTryOnConnections = function()	for name, connection in pairs(vars.localTryOnConnections) do
+		vars.disconnectConnection(connection)
+		vars.localTryOnConnections[name] = nil
+	end
+	table.clear(vars.localTryOnCollisionParts)
+end
+
+vars.resetLocalTryOnState = function()	vars.localTryOnRootPart = nil
+	vars.localTryOnGroundOffset = Vector3.zero
+	vars.localTryOnGroundOffsetValid = false
+	vars.localTryOnNeutralCloneFeetRootOffsetY = nil
+	vars.localTryOnSwimOffset = Vector3.zero
+	vars.currentVerticalOffset = Vector3.zero
+	vars.localTryOnSeatedHipOffsetLocal = Vector3.zero
+	vars.localTryOnSeatedHipOffsetValid = false
+	vars.localTryOnSeatTransitionActive = false
+	vars.localTryOnSeatTransitionStartLocal = Vector3.zero
+	vars.localTryOnSeatTransitionStartedAt = 0
+	vars.localTryOnSwimTransitionActive = false
+	vars.localTryOnSwimTransitionStart = Vector3.zero
+	vars.localTryOnSwimTransitionStartedAt = 0
+	vars.localTryOnLastSwimming = false
+	vars.localTryOnSeatPart = nil
+	vars.localTryOnPositionMode = "Ground"
+	vars.localTryOnSeatCalibrationPending = false
+	vars.localTryOnSeatCalibrationToken = vars.localTryOnSeatCalibrationToken + 1
+	vars.localTryOnGroundCalibrationFrames = 0
+	vars.localTryOnHiddenInFirstPerson = false
+end
+
+vars.vector3FromSaved = function(value, fallback)	if typeof(value) == "Vector3" then return value end
+	if type(value) == "table" then
+		return Vector3.new(
+			tonumber(value.X or value.x) or fallback.X,
+			tonumber(value.Y or value.y) or fallback.Y,
+			tonumber(value.Z or value.z) or fallback.Z
+		)
+	end
+	return fallback
+end
+
+vars.getEnumRigType = function(value)	if typeof(value) == "EnumItem" then return value end
+	local text = tostring(value or "")
+	if text:find("R6") then return Enum.HumanoidRigType.R6 end
+	return Enum.HumanoidRigType.R15
+end
+
+vars.stopAllCloneTracks = function(fadeTime)	for _, stoppedConnection in pairs(vars.activeCloneStopConnections) do
+		vars.disconnectConnection(stoppedConnection)
+	end
+	table.clear(vars.activeCloneStopConnections)
+
+	for playerTrack, cloneTrack in pairs(vars.activeCloneTracks) do
+		pcall(function() cloneTrack:Stop(fadeTime or 0.05) end)
+		local animation = vars.activeCloneEmoteAnimations[playerTrack]
+		if animation then pcall(function() animation:Destroy() end) end
+		vars.activeCloneEmoteAnimations[playerTrack] = nil
+	end
+	table.clear(vars.activeCloneTracks)
+	table.clear(vars.activeCloneEmoteAnimations)
+	vars.activeEmotePlayerTrack = nil
+end
+
+vars.cleanupAnimationSync = function()	vars.stopAllCloneTracks()
+	vars.disconnectConnection(vars.animPlayedConnection)
+	vars.animPlayedConnection = nil
+end
+
+vars.cleanup = function()	vars.scriptAlive = false
+	if vars.ui and vars.stopPlayerSelection then pcall(vars.stopPlayerSelection) end
+	vars.localTryOnBuildId = vars.localTryOnBuildId + 1
+	vars.localTryOnBuilding = false
+	vars.tryOnActive = false
+	vars.cleanupAnimationSync()
+
+	if vars.searchDebounceThread then
+		task.cancel(vars.searchDebounceThread)
+		vars.searchDebounceThread = nil
+	end
+
+	vars.previewQueueGeneration = vars.previewQueueGeneration + 1
+	vars.clearPreviewModelCache()
+	table.clear(vars.previewQueue)
+	table.clear(vars.previewStates)
+	vars.previewQueueRunning = false
+
+	vars.disconnectConnection(vars.deathConnection)
+	vars.deathConnection = nil
+	vars.disconnectConnection(vars.characterAddedConnection)
+	vars.characterAddedConnection = nil
+	vars.disconnectLocalTryOnConnections()
+
+	pcall(function() if vars.localTryOnModel then vars.localTryOnModel:Destroy() end end)
+	vars.localTryOnModel = nil
+	vars.resetLocalTryOnState()
+
+	for part, oldTransparency in pairs(vars.hiddenCharacterParts) do
+		pcall(function()
+			if part and part.Parent then
+				part.LocalTransparencyModifier = oldTransparency
+			end
+		end)
+	end
+	table.clear(vars.hiddenCharacterParts)
+
+	for decal, oldTransparency in pairs(vars.hiddenCharacterDecals) do
+		pcall(function()
+			if decal and decal.Parent then
+				decal.Transparency = oldTransparency
+			end
+		end)
+	end
+	table.clear(vars.hiddenCharacterDecals)
+
+	for _, connection in ipairs(vars.runtimeConnections) do
+		vars.disconnectConnection(connection)
+	end
+	table.clear(vars.runtimeConnections)
+
+	pcall(function()
+		local roots = {}
+		if type(gethui) == "function" then table.insert(roots, gethui()) end
+		table.insert(roots, vars.CoreGui)
+		if vars.LocalPlayer then table.insert(roots, vars.LocalPlayer:FindFirstChildOfClass("PlayerGui")) end
+		for _, root in ipairs(roots) do
+			if root then
+				local screenUi = root:FindFirstChild(vars.SCREEN_GUI_NAME)
+				if screenUi then screenUi:Destroy() end
+			end
+		end
+	end)
+
+	pcall(function()
+		if type(getgenv) == "function" and getgenv().__TiagoCatalogAvatarCleanup == vars.cleanup then
+			getgenv().__TiagoCatalogAvatarCleanup = nil
+		end
+	end)
+end
+
+pcall(function()
+	if type(getgenv) == "function" and type(getgenv().__TiagoCatalogAvatarCleanup) == "function" then
+		pcall(getgenv().__TiagoCatalogAvatarCleanup)
+	end
+end)
+
+vars.cleanup()
+vars.scriptAlive = true
+
+pcall(function()
+	if type(getgenv) == "function" then
+		getgenv().__TiagoCatalogAvatarCleanup = vars.cleanup
+	end
+end)
+
+vars.mainCamera = vars.Workspace.CurrentCamera
+vars.viewportSize = vars.mainCamera and vars.mainCamera.ViewportSize or Vector2.new(1024, 768)
+vars.mainWidth = 500
+vars.mainHeight = 400
+vars.minimizedWidth = 180
+
+vars.COLORS = {
+	Background = Color3.fromRGB(9, 9, 10),
+	Surface = Color3.fromRGB(15, 15, 17),
+	Surface2 = Color3.fromRGB(21, 21, 23),
+	Surface3 = Color3.fromRGB(28, 28, 31),
+	Border = Color3.fromRGB(58, 58, 62),
+	Text = Color3.fromRGB(242, 242, 242),
+	Muted = Color3.fromRGB(145, 145, 150),
+	Accent = Color3.fromRGB(205, 205, 210),
+	AccentHover = Color3.fromRGB(190, 190, 190),
+	Accent2 = Color3.fromRGB(105, 105, 110),
+	Success = Color3.fromRGB(82, 130, 120),
+	SuccessHover = Color3.fromRGB(105, 170, 142),
+	Danger = Color3.fromRGB(225, 65, 80),
+	DangerHover = Color3.fromRGB(245, 82, 98),
+}
+vars.BASE_COLORS = vars.COLORS
+vars.makeTheme = function(background, surface, surface2, surface3, border, text, muted, accent, accentHover, accent2)
+	local palette = table.clone(vars.BASE_COLORS)
+	palette.Background = background
+	palette.Surface = surface
+	palette.Surface2 = surface2
+	palette.Surface3 = surface3
+	palette.Border = border
+	palette.Text = text
+	palette.Muted = muted
+	palette.Accent = accent
+	palette.AccentHover = accentHover
+	palette.Accent2 = accent2
+	return palette
+end
+vars.THEMES = {
+	Original = vars.BASE_COLORS,
+	Bluish = vars.makeTheme(
+		Color3.fromRGB(8, 11, 18), Color3.fromRGB(13, 18, 28), Color3.fromRGB(19, 26, 39),
+		Color3.fromRGB(27, 36, 52), Color3.fromRGB(51, 67, 91), Color3.fromRGB(238, 243, 252),
+		Color3.fromRGB(143, 160, 184), Color3.fromRGB(145, 174, 218), Color3.fromRGB(125, 157, 207), Color3.fromRGB(73, 99, 139)
+	),
+	Forest = vars.makeTheme(
+		Color3.fromRGB(8, 13, 11), Color3.fromRGB(13, 20, 16), Color3.fromRGB(19, 29, 23),
+		Color3.fromRGB(27, 39, 31), Color3.fromRGB(52, 72, 57), Color3.fromRGB(239, 246, 240),
+		Color3.fromRGB(145, 166, 148), Color3.fromRGB(161, 202, 169), Color3.fromRGB(137, 181, 147), Color3.fromRGB(72, 108, 80)
+	),
+	Plum = vars.makeTheme(
+		Color3.fromRGB(14, 10, 16), Color3.fromRGB(22, 15, 25), Color3.fromRGB(31, 21, 36),
+		Color3.fromRGB(42, 29, 48), Color3.fromRGB(76, 55, 84), Color3.fromRGB(247, 240, 249),
+		Color3.fromRGB(174, 151, 180), Color3.fromRGB(207, 170, 218), Color3.fromRGB(185, 147, 198), Color3.fromRGB(113, 79, 125)
+	)
+}
+vars.THEMES.Obsidian=vars.makeTheme(Color3.fromRGB(10,10,11),Color3.fromRGB(21,21,23),Color3.fromRGB(21,21,23),Color3.fromRGB(31,31,34),Color3.fromRGB(40,40,45),Color3.fromRGB(244,244,245),Color3.fromRGB(124,124,134),Color3.fromRGB(228,228,231),Color3.fromRGB(244,244,245),Color3.fromRGB(196,196,202))
+vars.settings.theme="Obsidian"
+vars.THEME_NAMES = {"Obsidian"}
+vars.COLORS = vars.THEMES[vars.settings.theme] or vars.THEMES.Original
+vars.settings.theme = vars.THEMES[vars.settings.theme] and vars.settings.theme or "Original"
+
+vars.ScreenGui = Instance.new("ScreenGui")
+vars.ScreenGui.Name = vars.SCREEN_GUI_NAME
+vars.ScreenGui.ResetOnSpawn = false
+vars.ScreenGui.IgnoreGuiInset = true
+
+-- The host owns this window so its cursor, photo mode and unload stay coordinated.
+vars.ScreenGui.Parent=vars.LocalPlayer:WaitForChild("PlayerGui")
+vars.ScreenGui.DisplayOrder=2147483646
+vars.ScreenGui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+
+vars.UI_REFERENCE_SIZE = Vector2.new(1920, 1080)
+vars.UI_CONTENT_SIZE = Vector2.new(880, 420)
+
+vars.UIRoot = Instance.new("Frame")
+vars.UIRoot.Name = "UIRoot"
+vars.UIRoot.AnchorPoint = Vector2.new(0.5, 0.5)
+vars.UIRoot.Size = UDim2.fromOffset(vars.UI_REFERENCE_SIZE.X, vars.UI_REFERENCE_SIZE.Y)
+vars.UIRoot.Position = UDim2.new(0.5, 0, 0.5, 0)
+vars.UIRoot.BackgroundTransparency = 1
+vars.UIRoot.BorderSizePixel = 0
+vars.UIRoot.ClipsDescendants = false
+vars.UIRoot.Parent = vars.ScreenGui
+
+vars.UIScale = Instance.new("UIScale")
+vars.UIScale.Scale = 1
+vars.UIScale.Parent = vars.UIRoot
+
+vars.updateDeviceScale = function()
+    local camera = vars.Workspace.CurrentCamera
+    local viewport = camera and camera.ViewportSize or vars.viewportSize
+    local width = math.max(viewport.X, 1)
+    local height = math.max(viewport.Y, 1)
+    local horizontalScale = (width - 24) / vars.UI_CONTENT_SIZE.X
+    local verticalScale = (height - 24) / vars.UI_CONTENT_SIZE.Y
+    vars.UIScale.Scale = math.clamp(math.min(horizontalScale, verticalScale), 0.1, 1)
+end
+
+vars.bindViewportScale = function(camera)
+    vars.updateDeviceScale()
+    if camera then
+        vars.wire(camera:GetPropertyChangedSignal("ViewportSize"), vars.updateDeviceScale)
     end
-    local function moveDrag()
-        if not drag then return end
-        local center=clampCenter(drag.origin+Vector2.new(drag.latest.X-drag.start.X,drag.latest.Y-drag.start.Y))
-        panel.Position=UDim2.fromOffset(center.X,center.Y)
-    end
-    local grip=make("TextButton",panel,"DragHeader",{Text="",BackgroundTransparency=1,AutoButtonColor=false,Size=UDim2.new(1,-58,0,70),ZIndex=2})
-    connect(grip.InputBegan,function(input)
-        if input.UserInputType~=Enum.UserInputType.MouseButton1 and input.UserInputType~=Enum.UserInputType.Touch then return end
-        local center=panel.AbsolutePosition+panel.AbsoluteSize/2-gui.AbsolutePosition
-        drag={input=input,start=input.Position,latest=input.Position,origin=center}
-    end)
-    connect(Input.InputChanged,function(input)
-        if drag and (input==drag.input or (drag.input.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement)) then drag.latest=input.Position end
-    end)
-    connect(Run.RenderStepped,moveDrag)
-    connect(Input.InputEnded,function(input)
-        if drag and (input==drag.input or (drag.input.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseButton1)) then moveDrag();drag=nil end
-    end)
-    connect(Input.WindowFocusReleased,function() drag=nil end)
-    local function fit()
-        local size=gui.AbsoluteSize;scale.Scale=math.max(.25,math.min(1,(size.X-28)/430,(size.Y-28)/668))
-        local pos=panel.Position
-        local center=clampCenter(Vector2.new(pos.X.Scale*size.X+pos.X.Offset,pos.Y.Scale*size.Y+pos.Y.Offset))
-        panel.Position=UDim2.fromOffset(center.X,center.Y)
-    end
-    connect(gui:GetPropertyChangedSignal("AbsoluteSize"),fit)
-    connect(Players.PlayerAdded,renderPlayers)
-    connect(Players.PlayerRemoving,function(plr) if selected==plr then revision=revision+1;selected=nil;clearPreview();selectedLabel.Text="Joueur parti" end;task.defer(renderPlayers) end)
-    connect(gui.Destroying,function()
-        alive=false;revision=revision+1;drag=nil;orbitPointer=nil;clearPreview()
-        for _,connection in ipairs(connections) do connection:Disconnect() end
-    end)
-    renderPlayers();fit();loadAvatar(player)
-    return function() if alive then gui:Destroy() end end
+end
+
+vars.bindViewportScale(vars.mainCamera)
+vars.wire(vars.Workspace:GetPropertyChangedSignal("CurrentCamera"), function()
+    vars.bindViewportScale(vars.Workspace.CurrentCamera)
+end)
+
+vars.ui = {
+    savedAvatars = {},
+    selectedAvatar = nil,
+    avatarRows = {},
+    hoverModel = nil,
+    hoverViewport = nil,
+    hoverConnection = nil,
+    hoverButton = nil,
+    selectingPlayer = false,
+    selectionHighlight = nil,
+    selectionPlayer = nil,
+}
+
+vars.addCorner = function(parent, radius)	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, math.min(radius or 8,8))
+	corner.Parent = parent
+	return corner
+end
+
+vars.addStroke = function(parent, color, thickness, transparency)	local stroke = Instance.new("UIStroke")
+	stroke.Color = color or vars.COLORS.Border
+	stroke.Thickness = thickness or 1
+	stroke.Transparency = transparency or 0.4
+	stroke.Parent = parent
+	return stroke
+end
+
+vars.addGradient = function(parent, color1, color2, rotation)	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new(color1, color2)
+	gradient.Rotation = rotation or 0
+	gradient.Parent = parent
+	return gradient
+end
+
+vars.addPadding = function(parent, left, right, top, bottom)	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, left or 0)
+	pad.PaddingRight = UDim.new(0, right or left or 0)
+	pad.PaddingTop = UDim.new(0, top or 0)
+	pad.PaddingBottom = UDim.new(0, bottom or top or 0)
+	pad.Parent = parent
+	return pad
+end
+
+vars.BUILDER_ICONS_FONT = "rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json"
+vars.BUILDER_ICONS = {
+	Rename = "pencil-square", 
+	Preview3D = "cube-vertexes", 
+	Delete = "trash-can", 
+	Refresh = "arrow-spin-clockwise",
+	Minimize = "two-arrows-to-center",
+	Maximize = "two-arrows-from-center",
+	Close = "x",
+	Gear = "gear"
+}
+
+vars.createBuilderIcon = function(parent, name, code, size, color)
+	local label = Instance.new("TextLabel")
+	label.Name = name or "Icon"
+	label.BackgroundTransparency = 1
+	label.Text = code or ""
+	label.TextColor3 = color or vars.COLORS.Text
+	label.TextScaled = true
+	label.Size = UDim2.fromOffset(size or 18, size or 18)
+	label.Font = Enum.Font.GothamBold
+	if code and code ~= "" then
+		pcall(function()
+			label.FontFace = Font.new(vars.BUILDER_ICONS_FONT, Enum.FontWeight.Bold)
+		end)
+	end
+	label.Parent = parent
+	return label
+end
+
+vars.createButton = function(parent, name, text, baseColor, hoverColor)	local button = Instance.new("TextButton")
+	button.Name = name
+	local useThemeSurface = baseColor == nil or baseColor == vars.COLORS.Surface3
+	local normalColor = baseColor or vars.COLORS.Surface3
+	local hover = hoverColor or Color3.fromRGB(38, 45, 62)
+
+	button.BackgroundColor3 = normalColor
+	button.BorderSizePixel = 0
+	button.Text = text
+	button.TextColor3 = vars.COLORS.Text
+	button.TextSize = 12
+	button.FontFace = vars.uiFont(vars.UI_WEIGHT)
+	button.AutoButtonColor = false
+	button.Active = true
+	button.Parent = parent
+	vars.addCorner(button, 7)
+	vars.addStroke(button, vars.COLORS.Border, 1)
+
+	vars.wire(button.MouseEnter, function()
+		vars.TweenService:Create(button, TweenInfo.new(0.14, Enum.EasingStyle.Quad), {BackgroundColor3 = hover}):Play()
+	end)
+	vars.wire(button.MouseLeave, function()
+		vars.TweenService:Create(button, TweenInfo.new(0.14, Enum.EasingStyle.Quad), {BackgroundColor3 = useThemeSurface and vars.COLORS.Surface3 or normalColor}):Play()
+	end)
+
+	return button
+end
+
+vars.Main = Instance.new("Frame")
+vars.Main.Name = "Main"
+vars.Main.BackgroundTransparency=.1
+vars.Main.Size = UDim2.new(0, vars.mainWidth, 0, vars.mainHeight)
+vars.previewWidth = 340
+vars.previewGap = 12
+vars.previewCameraDistanceMultiplier = 1.80 
+vars.Main.Position = UDim2.new(0.5, -(vars.mainWidth + vars.previewGap + vars.previewWidth) / 2, 0.5, -vars.mainHeight / 2)
+vars.Main.BackgroundColor3 = vars.COLORS.Background
+vars.Main.BorderSizePixel = 0
+vars.Main.ClipsDescendants = true
+vars.Main.Active = true
+
+vars.MainShadowOuter = Instance.new("Frame")
+vars.MainShadowOuter.Name = "MainShadowOuter"
+vars.MainShadowOuter.Size = UDim2.new(0, vars.mainWidth + 14, 0, vars.mainHeight + 14)
+vars.MainShadowOuter.Position = UDim2.new(
+	vars.Main.Position.X.Scale, vars.Main.Position.X.Offset - 7,
+	vars.Main.Position.Y.Scale, vars.Main.Position.Y.Offset - 7
+)
+vars.MainShadowOuter.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+vars.MainShadowOuter.BackgroundTransparency = 0.84
+vars.MainShadowOuter.BorderSizePixel = 0
+vars.MainShadowOuter.ZIndex = 0
+vars.MainShadowOuter.Parent = vars.UIRoot
+vars.addCorner(vars.MainShadowOuter, 12)
+
+vars.MainShadowInner = Instance.new("Frame")
+vars.MainShadowInner.Name = "MainShadowInner"
+vars.MainShadowInner.Size = UDim2.new(0, vars.mainWidth + 8, 0, vars.mainHeight + 8)
+vars.MainShadowInner.Position = UDim2.new(
+	vars.Main.Position.X.Scale, vars.Main.Position.X.Offset - 4,
+	vars.Main.Position.Y.Scale, vars.Main.Position.Y.Offset - 4
+)
+vars.MainShadowInner.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+vars.MainShadowInner.BackgroundTransparency = 0.72
+vars.MainShadowInner.BorderSizePixel = 0
+vars.MainShadowInner.ZIndex = 0
+vars.MainShadowInner.Parent = vars.UIRoot
+vars.addCorner(vars.MainShadowInner, 10)
+
+vars.Main.Parent = vars.UIRoot
+vars.Main.ZIndex = 1
+vars.addCorner(vars.Main, 6)
+vars.addStroke(vars.Main, vars.COLORS.Border, 1)
+
+vars.MainShadowOuter.Size = UDim2.new(0, vars.mainWidth + 14, 0, vars.mainHeight + 14)
+vars.MainShadowInner.Size = UDim2.new(0, vars.mainWidth + 8, 0, vars.mainHeight + 8)
+
+vars.MainGradient = Instance.new("UIGradient")
+vars.MainGradient.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(12, 12, 13)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 8, 9))
+})
+vars.MainGradient.Rotation = 90
+vars.MainGradient.Parent = vars.Main
+
+vars.TitleBar = Instance.new("Frame")
+vars.TitleBar.Name = "TitleBar"
+vars.TitleBar.Size = UDim2.new(1, 0, 0, 44)
+vars.TitleBar.BackgroundColor3 = vars.COLORS.Surface
+vars.TitleBar.BorderSizePixel = 0
+vars.TitleBar.ZIndex = 10
+vars.TitleBar.Active = true
+vars.TitleBar.Parent = vars.Main
+vars.addCorner(vars.TitleBar, 6)
+
+vars.HeaderShade = Instance.new("Frame")
+vars.HeaderShade.Size = UDim2.new(1, 0, 0, 18)
+vars.HeaderShade.Position = UDim2.new(0, 0, 1, -18)
+vars.HeaderShade.BackgroundColor3 = vars.COLORS.Surface
+vars.HeaderShade.BorderSizePixel = 0
+vars.HeaderShade.ZIndex = 10
+vars.HeaderShade.Parent = vars.TitleBar
+
+vars.Title = Instance.new("TextLabel")
+vars.Title.Name = "Title"
+vars.Title.Size = UDim2.new(1, -156, 1, 0)
+vars.Title.Position = UDim2.new(0, 12, 0, 0)
+vars.Title.BackgroundTransparency = 1
+vars.Title.Text = "Catalog Avatar"
+vars.Title.TextColor3 = vars.COLORS.Text
+vars.Title.TextSize = 15
+vars.Title.FontFace = vars.uiFont(vars.UI_WEIGHT)
+vars.Title.TextXAlignment = Enum.TextXAlignment.Left
+vars.Title.ZIndex = 12
+vars.Title.Parent = vars.TitleBar
+
+vars.MinimizeButton = vars.createButton(vars.TitleBar, "Minimize", "")
+vars.MinimizeButton.Size = UDim2.new(0, 28, 0, 28)
+vars.MinimizeButton.Position = UDim2.new(1, -68, 0, 8)
+vars.MinimizeButton.TextSize = 16
+vars.MinimizeButton.ZIndex = 13
+vars.SettingsButton = vars.createButton(vars.TitleBar, "Settings", "")
+vars.SettingsButton.Size = UDim2.new(0, 28, 0, 28)
+vars.SettingsButton.Position = UDim2.new(1, -102, 0, 8)
+vars.SettingsButton.TextSize = 16
+vars.SettingsButton.ZIndex = 13
+vars.SettingsIcon = vars.createBuilderIcon(vars.SettingsButton, "Icon", vars.BUILDER_ICONS.Gear, 16, vars.COLORS.Muted)
+vars.SettingsIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+vars.SettingsIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
+vars.SettingsIcon.ZIndex = 14
+
+vars.MinimizeIcon = vars.createBuilderIcon(
+	vars.MinimizeButton,
+	"Icon",
+	vars.BUILDER_ICONS.Minimize,
+	15,
+	vars.COLORS.Muted
+)
+vars.MinimizeIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+vars.MinimizeIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
+vars.MinimizeIcon.ZIndex = 14
+
+vars.DestroyButton = vars.createButton(
+	vars.TitleBar,
+	"Destroy",
+	"",
+	vars.COLORS.Danger,
+	vars.COLORS.DangerHover
+)
+vars.DestroyButton.Size = UDim2.new(0, 28, 0, 28)
+vars.DestroyButton.Position = UDim2.new(1, -34, 0, 8)
+vars.DestroyButton.TextSize = 16
+vars.DestroyButton.ZIndex = 13
+
+vars.DestroyIcon = vars.createBuilderIcon(
+	vars.DestroyButton,
+	"Icon",
+	vars.BUILDER_ICONS.Close,
+	15,
+	vars.COLORS.Text
+)
+vars.DestroyIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+vars.DestroyIcon.Position = UDim2.new(0.481, 0, 0.495, 0)
+vars.DestroyIcon.ZIndex = 14
+
+vars.ConfirmOverlay = Instance.new("TextButton")
+vars.ConfirmOverlay.Name = "ConfirmOverlay"
+vars.ConfirmOverlay.Size = UDim2.new(1, 0, 1, 0)
+vars.ConfirmOverlay.BackgroundColor3 = Color3.fromRGB(5, 7, 11)
+vars.ConfirmOverlay.BackgroundTransparency = 0.18
+vars.ConfirmOverlay.BorderSizePixel = 0
+vars.ConfirmOverlay.ZIndex = 50
+vars.ConfirmOverlay.Visible = false
+vars.ConfirmOverlay.Active = true
+vars.ConfirmOverlay.AutoButtonColor = false
+vars.ConfirmOverlay.Text = ""
+vars.ConfirmOverlay.Parent = vars.Main
+vars.addCorner(vars.ConfirmOverlay, 14)
+
+vars.ConfirmBox = Instance.new("Frame")
+vars.ConfirmBox.Name = "ConfirmBox"
+vars.ConfirmBox.Size = UDim2.new(0.4, 0, 0, 132)
+vars.ConfirmBox.Position = UDim2.new(0.28, 0, 0.5, -66)
+vars.ConfirmBox.BackgroundColor3 = vars.COLORS.Surface2
+vars.ConfirmBox.BorderSizePixel = 0
+vars.ConfirmBox.ZIndex = 51
+vars.ConfirmBox.Parent = vars.ConfirmOverlay
+vars.addCorner(vars.ConfirmBox, 12)
+vars.addStroke(vars.ConfirmBox, vars.COLORS.Border, 1)
+
+vars.ConfirmAccent = Instance.new("Frame")
+vars.ConfirmAccent.Size = UDim2.new(1, 0, 0, 3)
+vars.ConfirmAccent.BackgroundColor3 = vars.COLORS.Accent
+vars.ConfirmAccent.BorderSizePixel = 0
+vars.ConfirmAccent.ZIndex = 52
+vars.ConfirmAccent.Parent = vars.ConfirmBox
+vars.addCorner(vars.ConfirmAccent, 4)
+
+vars.ConfirmText = Instance.new("TextLabel")
+vars.ConfirmText.Name = "ConfirmText"
+vars.ConfirmText.Size = UDim2.new(1, -24, 0, 60)
+vars.ConfirmText.Position = UDim2.new(0, 12, 0, 18)
+vars.ConfirmText.BackgroundTransparency = 1
+vars.ConfirmText.Text = "Are you sure?"
+vars.ConfirmText.TextColor3 = vars.COLORS.Text
+vars.ConfirmText.TextSize = 13
+vars.ConfirmText.FontFace = vars.uiFont(vars.UI_WEIGHT)
+vars.ConfirmText.TextWrapped = true
+vars.ConfirmText.ZIndex = 52
+vars.ConfirmText.Parent = vars.ConfirmBox
+
+vars.ConfirmYesBtn = vars.createButton(vars.ConfirmBox, "YesButton", "CONFIRM", vars.COLORS.Danger, vars.COLORS.DangerHover)
+vars.ConfirmYesBtn.Size = UDim2.new(0.43, 0, 0, 28)
+vars.ConfirmYesBtn.Position = UDim2.new(0.04, 0, 1, -38)
+vars.ConfirmYesBtn.ZIndex = 53
+
+vars.ConfirmNoBtn = vars.createButton(vars.ConfirmBox, "NoButton", "CANCEL", vars.COLORS.Surface3, Color3.fromRGB(52, 52, 55))
+vars.ConfirmNoBtn.Size = UDim2.new(0.43, 0, 0, 28)
+vars.ConfirmNoBtn.Position = UDim2.new(0.53, 0, 1, -38)
+vars.ConfirmNoBtn.ZIndex = 53
+
+vars.currentConfirmAction = nil
+vars.minimized = false
+vars.savedMainHeight = vars.mainHeight
+
+vars.showConfirmation = function(message, onConfirm)	vars.ConfirmText.Text = tostring(message or "Are you sure?")
+	vars.currentConfirmAction = onConfirm
+	vars.ConfirmOverlay.Visible = not vars.minimized
+end
+
+vars.hideConfirmation = function()	vars.ConfirmOverlay.Visible = false
+	vars.currentConfirmAction = nil
+end
+
+vars.wire(vars.ConfirmYesBtn.Activated, function()
+	local action = vars.currentConfirmAction
+	vars.hideConfirmation()
+	if type(action) == "function" then action() end
+end)
+
+vars.wire(vars.ConfirmNoBtn.Activated, vars.hideConfirmation)
+
+vars.RenameOverlay = Instance.new("Frame")
+vars.RenameOverlay.Name = "RenameOverlay"
+vars.RenameOverlay.Size = UDim2.new(1, 0, 1, 0)
+vars.RenameOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+vars.RenameOverlay.BackgroundTransparency = 0.38
+vars.RenameOverlay.BorderSizePixel = 0
+vars.RenameOverlay.Visible = false
+vars.RenameOverlay.ZIndex = 70
+vars.RenameOverlay.Parent = vars.Main
+
+vars.RenameBox = Instance.new("Frame")
+vars.RenameBox.Name = "RenameBox"
+vars.RenameBox.Size = UDim2.new(0, 390, 0, 154)
+vars.RenameBox.Position = UDim2.new(0.5, -195, 0.5, -77)
+vars.RenameBox.BackgroundColor3 = Color3.fromRGB(11, 11, 11)
+vars.RenameBox.BorderSizePixel = 0
+vars.RenameBox.ZIndex = 71
+vars.RenameBox.Parent = vars.RenameOverlay
+vars.addCorner(vars.RenameBox, 7)
+vars.addStroke(vars.RenameBox, vars.COLORS.Border, 1)
+
+vars.RenameTitle = Instance.new("TextLabel")
+vars.RenameTitle.Size = UDim2.new(1, -24, 0, 28)
+vars.RenameTitle.Position = UDim2.new(0, 12, 0, 10)
+vars.RenameTitle.BackgroundTransparency = 1
+vars.RenameTitle.Text = "RENAME AVATAR"
+vars.RenameTitle.TextColor3 = vars.COLORS.Text
+vars.RenameTitle.TextSize = 14
+vars.RenameTitle.FontFace = vars.uiFont(vars.UI_WEIGHT)
+vars.RenameTitle.TextXAlignment = Enum.TextXAlignment.Left
+vars.RenameTitle.ZIndex = 72
+vars.RenameTitle.Parent = vars.RenameBox
+
+vars.RenameInput = Instance.new("TextBox")
+vars.RenameInput.Name = "RenameInput"
+vars.RenameInput.Size = UDim2.new(1, -24, 0, 38)
+vars.RenameInput.Position = UDim2.new(0, 12, 0, 46)
+vars.RenameInput.BackgroundColor3 = vars.COLORS.Surface2
+vars.RenameInput.BorderSizePixel = 0
+vars.RenameInput.TextColor3 = vars.COLORS.Text
+vars.RenameInput.PlaceholderText = "Display Name"
+vars.RenameInput.PlaceholderColor3 = vars.COLORS.Muted
+vars.RenameInput.TextSize = 13
+vars.RenameInput.FontFace = vars.uiFont(Enum.FontWeight.Medium)
+vars.RenameInput.ClearTextOnFocus = false
+vars.RenameInput.TextXAlignment = Enum.TextXAlignment.Left
+vars.RenameInput.ZIndex = 72
+vars.RenameInput.Parent = vars.RenameBox
+vars.addPadding(vars.RenameInput, 4)
+vars.addCorner(vars.RenameInput, 5)
+vars.addStroke(vars.RenameInput, vars.COLORS.Border, 1)
+
+vars.RenameCancel = vars.createButton(vars.RenameBox, "RenameCancel", "CANCEL", vars.COLORS.Surface3, Color3.fromRGB(46, 46, 49))
+vars.RenameCancel.Size = UDim2.new(0, 110, 0, 30)
+vars.RenameCancel.Position = UDim2.new(1, -236, 1, -42)
+vars.RenameCancel.ZIndex = 72
+vars.RenameSave = vars.createButton(vars.RenameBox, "RenameSave", "SAVE", Color3.fromRGB(130, 130, 130), Color3.fromRGB(90, 90, 90))
+vars.RenameSave.Size = UDim2.new(0, 110, 0, 30)
+vars.RenameSave.Position = UDim2.new(1, -122, 1, -42)
+vars.RenameSave.ZIndex = 72
+
+vars.RenameTarget = nil
+vars.wire(vars.RenameCancel.Activated, function() vars.RenameOverlay.Visible = false vars.RenameTarget = nil end)
+vars.wire(vars.RenameSave.Activated, function()
+	local target = vars.RenameTarget
+	local newName = tostring(vars.RenameInput.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if not target or newName == "" then return end
+
+	if target.Source == "ava" then
+		local ok, result = vars.renameAvatarFile(target, newName)
+		if not ok then vars.showDiagnostics("Failed to rename avatar.", tostring(result)) return end
+		vars.RenameOverlay.Visible = false
+		vars.RenameTarget = nil
+		vars.populateAvatarList()
+		vars.Status.Text = "[OK] Renamed file to: " .. tostring(target.FileName)
+		return
+	end
+
+	if target.Source == "legacy" then
+		if type(writefile) ~= "function" then
+			vars.showDiagnostics("Cannot rename avatar.", "The executor does not provide writefile().")
+			return
+		end
+		local legacyList = {}
+		for _, entry in ipairs(vars.ui.savedAvatars) do
+			if entry == target then entry.DisplayName = newName end
+			if entry.Source == "legacy" then
+				local copy = {}
+				for key, value in pairs(entry) do
+					if key ~= "Source" and key ~= "FilePath" and not (key == "FileName" and value == "SavedAvatars.json") then
+						copy[key] = value
+					end
+				end
+				legacyList[#legacyList + 1] = copy
+			end
+		end
+		local ok, err = pcall(function()
+			writefile(vars.FILE_PATH, vars.HttpService:JSONEncode(legacyList))
+		end)
+		if not ok then vars.showDiagnostics("Failed to rename avatar.", tostring(err)) return end
+		vars.RenameOverlay.Visible = false
+		vars.RenameTarget = nil
+		vars.populateAvatarList()
+		vars.Status.Text = "[OK] Renamed legacy avatar to: " .. newName
+		return
+	end
+end)
+
+vars.SearchRow = Instance.new("Frame")
+vars.SearchRow.Name = "SearchRow"
+vars.SearchRow.Size = UDim2.new(1, -24, 0, 36)
+vars.SearchRow.Position = UDim2.new(0, 12, 0, 54)
+vars.SearchRow.BackgroundTransparency = 1
+vars.SearchRow.Parent = vars.Main
+
+vars.SearchBox = Instance.new("TextBox")
+vars.SearchBox.Name = "SearchBox"
+vars.SearchBox.Size = UDim2.new(1, -44, 1, 0)
+vars.SearchBox.Position = UDim2.new(0, 0, 0, 0)
+vars.SearchBox.BackgroundColor3 = vars.COLORS.Surface2
+vars.SearchBox.BorderSizePixel = 0
+vars.SearchBox.PlaceholderText = "Search Avatars..."
+vars.SearchBox.PlaceholderColor3 = Color3.fromRGB(105, 105, 108)
+vars.SearchBox.Text = ""
+vars.SearchBox.TextColor3 = vars.COLORS.Text
+vars.SearchBox.TextSize = 12
+vars.SearchBox.FontFace = vars.uiFont(Enum.FontWeight.Regular)
+vars.SearchBox.ClearTextOnFocus = false
+vars.SearchBox.TextXAlignment = Enum.TextXAlignment.Left
+vars.SearchBox.Parent = vars.SearchRow
+vars.addPadding(vars.SearchBox, 5)
+vars.addCorner(vars.SearchBox, 9)
+vars.addStroke(vars.SearchBox, vars.COLORS.Border, 1)
+
+vars.RefreshButton = vars.createButton(vars.SearchRow, "RefreshButton", "", vars.COLORS.Surface3, Color3.fromRGB(52, 52, 55))
+vars.RefreshButton.Size = UDim2.new(0, 38, 1, 0)
+vars.RefreshButton.Position = UDim2.new(1, -38, 0, 0)
+vars.RefreshButton.TextSize = 17
+vars.RefreshButton.ZIndex = 5
+vars.createBuilderIcon(vars.RefreshButton, "p", vars.BUILDER_ICONS.Refresh, 16, vars.COLORS.Muted).AnchorPoint = Vector2.new(0.5, 0.5)
+vars.RefreshButton:FindFirstChild("p").Position = UDim2.new(0.5, 0, 0.5, 0)
+vars.RefreshButton:FindFirstChild("p").ZIndex = 6
+
+vars.List = Instance.new("ScrollingFrame")
+vars.List.Name = "AvatarList"
+vars.List.Size = UDim2.new(1, -24, 1, -148)
+vars.List.Position = UDim2.new(0, 12, 0, 100)
+vars.List.BackgroundTransparency = 1
+vars.List.BorderSizePixel = 0
+vars.List.ScrollBarThickness = 3
+vars.List.ScrollBarImageColor3 = Color3.fromRGB(95, 95, 98)
+vars.List.AutomaticCanvasSize = Enum.AutomaticSize.Y
+vars.List.ScrollingDirection = Enum.ScrollingDirection.Y
+vars.List.Parent = vars.Main
+
+vars.ListLayout = Instance.new("UIListLayout")
+vars.ListLayout.Padding = UDim.new(0, 7)
+vars.ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+vars.ListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+vars.ListLayout.Parent = vars.List
+
+vars.ListPadding = Instance.new("UIPadding")
+vars.ListPadding.PaddingTop = UDim.new(0, 2)
+vars.ListPadding.PaddingBottom = UDim.new(0, 4)
+vars.ListPadding.Parent = vars.List
+
+vars.SaveBar = Instance.new("Frame")
+vars.SaveBar.Name = "SaveBar"
+vars.SaveBar.Size = UDim2.new(1, -24, 0, 32)
+vars.SaveBar.Position = UDim2.new(0, 12, 1, -44)
+vars.SaveBar.BackgroundTransparency = 1
+vars.SaveBar.Parent = vars.Main
+
+vars.SaveSelfButton = Instance.new("TextButton")
+vars.SaveSelfButton.Name = "SaveSelfButton"
+vars.SaveSelfButton.Size = UDim2.new(0.20, -3, 1, 0)
+vars.SaveSelfButton.Position = UDim2.new(0.38, 3, 0.075, 0)
+vars.SaveSelfButton.BackgroundColor3 = vars.COLORS.Surface3
+vars.SaveSelfButton.BorderSizePixel = 0
+vars.SaveSelfButton.Text = "SAVE SELF"
+vars.SaveSelfButton.TextColor3 = vars.COLORS.Text
+vars.SaveSelfButton.TextSize = 12
+vars.SaveSelfButton.FontFace = vars.uiFont(vars.UI_WEIGHT)
+vars.SaveSelfButton.AutoButtonColor = false
+vars.SaveSelfButton.Active = true
+vars.SaveSelfButton.Selectable = true
+vars.SaveSelfButton.Parent = vars.SaveBar
+vars.addCorner(vars.SaveSelfButton, 6)
+vars.addStroke(vars.SaveSelfButton, vars.COLORS.Border, 1, 0.15)
+
+vars.UsernameBox = Instance.new("TextBox")
+vars.UsernameBox.Name = "UsernameBox"
+vars.UsernameBox.Size = UDim2.new(0.38, -3, 1, 0)
+vars.UsernameBox.Position = UDim2.new(0, 0, 0.075, 0)
+vars.UsernameBox.BackgroundColor3 = vars.COLORS.Surface3
+vars.UsernameBox.BorderSizePixel = 0
+vars.UsernameBox.Text = ""
+vars.UsernameBox.PlaceholderText = "Username..."
+vars.UsernameBox.PlaceholderColor3 = vars.COLORS.Muted
+vars.UsernameBox.TextColor3 = vars.COLORS.Text
+vars.UsernameBox.TextSize = 12
+vars.UsernameBox.FontFace = vars.uiFont(Enum.FontWeight.Medium)
+vars.UsernameBox.ClearTextOnFocus = false
+vars.UsernameBox.TextXAlignment = Enum.TextXAlignment.Left
+vars.UsernameBox.Parent = vars.SaveBar
+vars.addPadding(vars.UsernameBox, 4)
+vars.addCorner(vars.UsernameBox, 6)
+vars.addStroke(vars.UsernameBox, vars.COLORS.Border, 1, 0.15)
+
+vars.SaveClickedButton = Instance.new("TextButton")
+vars.SaveClickedButton.Name = "SaveClickedButton"
+vars.SaveClickedButton.Size = UDim2.new(0.20, -3, 1, 0)
+vars.SaveClickedButton.Position = UDim2.new(0.58, 3, 0.075, 0)
+vars.SaveClickedButton.BackgroundColor3 = vars.COLORS.Surface3
+vars.SaveClickedButton.BorderSizePixel = 0
+vars.SaveClickedButton.Text = "SAVE OTHER"
+vars.SaveClickedButton.TextColor3 = vars.COLORS.Text
+vars.SaveClickedButton.TextSize = 12
+vars.SaveClickedButton.FontFace = vars.uiFont(vars.UI_WEIGHT)
+vars.SaveClickedButton.AutoButtonColor = false
+vars.SaveClickedButton.Active = true
+vars.SaveClickedButton.Selectable = true
+vars.SaveClickedButton.Parent = vars.SaveBar
+vars.addCorner(vars.SaveClickedButton, 6)
+vars.addStroke(vars.SaveClickedButton, vars.COLORS.Border, 1, 0.15)
+
+vars.PlaceholderToggle = Instance.new("TextButton")
+vars.PlaceholderToggle.Name = "Placeholder"
+vars.PlaceholderToggle.Size = UDim2.new(0.22, -3, 1, 0)
+vars.PlaceholderToggle.Position = UDim2.new(0.78, 3, 0.075, 0)
+vars.PlaceholderToggle.BackgroundColor3 = vars.COLORS.Surface3
+vars.PlaceholderToggle.BorderSizePixel = 0
+vars.PlaceholderToggle.Text = "CHANGE METHOD"
+vars.PlaceholderToggle.TextColor3 = vars.COLORS.Muted
+vars.PlaceholderToggle.TextSize = 10
+vars.PlaceholderToggle.FontFace = vars.uiFont(vars.UI_WEIGHT)
+vars.PlaceholderToggle.AutoButtonColor = false
+vars.PlaceholderToggle.Active = true
+vars.PlaceholderToggle.Selectable = true
+vars.PlaceholderToggle.Parent = vars.SaveBar
+vars.addCorner(vars.PlaceholderToggle, 6)
+vars.addStroke(vars.PlaceholderToggle, vars.COLORS.Border, 1, 0.15)
+
+vars.settingsOpen = false
+vars.settingsCapturingBind = false
+vars.settingToggleButtons = {}
+vars.themeButtons = {}
+vars.SettingsList = Instance.new("ScrollingFrame")
+vars.SettingsList.Name = "SettingsList"
+vars.SettingsList.Size = UDim2.new(1, -24, 1, -66)
+vars.SettingsList.Position = UDim2.new(0, 12, 0, 54)
+vars.SettingsList.BackgroundTransparency = 1
+vars.SettingsList.BorderSizePixel = 0
+vars.SettingsList.ScrollBarThickness = 3
+vars.SettingsList.ScrollBarImageColor3 = Color3.fromRGB(95, 95, 98)
+vars.SettingsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+vars.SettingsList.ScrollingDirection = Enum.ScrollingDirection.Y
+vars.SettingsList.Visible = false
+vars.SettingsList.Parent = vars.Main
+vars.SettingsLayout = Instance.new("UIListLayout")
+vars.SettingsLayout.Padding = UDim.new(0, 8)
+vars.SettingsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+vars.SettingsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+vars.SettingsLayout.Parent = vars.SettingsList
+vars.SettingsPadding = Instance.new("UIPadding")
+vars.SettingsPadding.PaddingTop = UDim.new(0, 2)
+vars.SettingsPadding.PaddingBottom = UDim.new(0, 4)
+vars.SettingsPadding.Parent = vars.SettingsList
+
+vars.createSettingRow = function(name, titleText, descriptionText, height)
+	local row = Instance.new("Frame")
+	row.Name = name
+	row.Size = UDim2.new(1, -4, 0, height or 62)
+	row.BackgroundColor3 = vars.COLORS.Surface2
+	row.BorderSizePixel = 0
+	row.Parent = vars.SettingsList
+	vars.addCorner(row, 7)
+	vars.addStroke(row, vars.COLORS.Border, 1, 0.2)
+	local title = Instance.new("TextLabel")
+	title.Name = "SettingTitle"
+	title.Size = UDim2.new(1, -218, 0, 22)
+	title.Position = UDim2.new(0, 12, 0, 9)
+	title.BackgroundTransparency = 1
+	title.Text = titleText
+	title.TextColor3 = vars.COLORS.Text
+	title.TextSize = 12
+	title.FontFace = vars.uiFont(vars.UI_WEIGHT)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	title.Parent = row
+	local description = Instance.new("TextLabel")
+	description.Name = "SettingDescription"
+	description.Size = UDim2.new(1, -218, 0, 24)
+	description.Position = UDim2.new(0, 12, 0, 30)
+	description.BackgroundTransparency = 1
+	description.Text = descriptionText
+	description.TextColor3 = vars.COLORS.Muted
+	description.TextSize = 9
+	description.FontFace = vars.uiFont(Enum.FontWeight.Regular)
+	description.TextXAlignment = Enum.TextXAlignment.Left
+	description.TextYAlignment = Enum.TextYAlignment.Top
+	description.TextWrapped = true
+	description.Parent = row
+	return row
+end
+
+vars.createSettingToggle = function(parent, settingKey)
+	local button = Instance.new("TextButton")
+	button.Name = settingKey .. "Toggle"
+	button.Size = UDim2.fromOffset(44, 24)
+	button.Position = UDim2.new(1, -58, 0.5, -12)
+	button.BackgroundColor3 = vars.COLORS.Surface3
+	button.BorderSizePixel = 0
+	button.Text = ""
+	button.AutoButtonColor = false
+	button.Parent = parent
+	vars.addCorner(button, 12)
+	vars.addStroke(button, vars.COLORS.Border, 1, 0.15)
+	local knob = Instance.new("Frame")
+	knob.Name = "Knob"
+	knob.Size = UDim2.fromOffset(18, 18)
+	knob.Position = UDim2.new(0, 3, 0.5, -9)
+	knob.BackgroundColor3 = Color3.fromRGB(235, 235, 238)
+	knob.BorderSizePixel = 0
+	knob.Parent = button
+	vars.addCorner(knob, 9)
+	local function refresh()
+		local enabled = vars.settings[settingKey] == true
+		button.BackgroundColor3 = enabled and vars.COLORS.Accent2 or vars.COLORS.Surface3
+		local stroke = button:FindFirstChildOfClass("UIStroke")
+		if stroke then stroke.Color = enabled and vars.COLORS.Accent or vars.COLORS.Border end
+		knob.Position = enabled and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+		knob.BackgroundColor3 = enabled and vars.COLORS.Text or Color3.fromRGB(190, 190, 194)
+	end
+	vars.wire(button.Activated, function()
+		vars.settings[settingKey] = not vars.settings[settingKey]
+		vars.saveSettings()
+		refresh()
+	end)
+	vars.settingToggleButtons[settingKey] = refresh
+	refresh()
+	return button
+end
+
+vars.AutoLoadRow = vars.createSettingRow("AutoLoadSetting", "Auto load avatar on execution", "Restore your last selected avatar using the same apply method.", 62)
+vars.createSettingToggle(vars.AutoLoadRow, "autoLoadAvatar")
+
+vars.HideBindRow = vars.createSettingRow("HideBindSetting", "Hide UI bind", "Press a key to hide or show this window.", 62)
+vars.HideBindButton = Instance.new("TextButton")
+vars.HideBindButton.Name = "CaptureHideBind"
+vars.HideBindButton.Size = UDim2.fromOffset(122, 28)
+vars.HideBindButton.Position = UDim2.new(1, -134, 0.5, -14)
+vars.HideBindButton.BackgroundColor3 = vars.COLORS.Surface3
+vars.HideBindButton.BorderSizePixel = 0
+vars.HideBindButton.TextColor3 = vars.COLORS.Text
+vars.HideBindButton.TextSize = 10
+vars.HideBindButton.FontFace = vars.uiFont(vars.UI_WEIGHT)
+vars.HideBindButton.Text = tostring(vars.settings.hideBind or "RightShift")
+vars.HideBindButton.AutoButtonColor = false
+vars.HideBindButton.Parent = vars.HideBindRow
+vars.addCorner(vars.HideBindButton, 6)
+vars.addStroke(vars.HideBindButton, vars.COLORS.Border, 1, 0.15)
+vars.wire(vars.HideBindButton.Activated, function()
+	vars.settingsCapturingBind = true
+	vars.HideBindButton.Text = "Press a key..."
+	vars.HideBindButton.TextColor3 = vars.COLORS.Accent
+end)
+
+vars.ThemeRow = vars.createSettingRow("ThemeSetting", "UI theme", "Four dark palettes. The change applies immediately.", 76)
+vars.ThemeControls = Instance.new("Frame")
+vars.ThemeControls.Name = "ThemeOptions"
+vars.ThemeControls.Size = UDim2.fromOffset(204, 30)
+vars.ThemeControls.Position = UDim2.new(1, -216, 0.5, -15)
+vars.ThemeControls.BackgroundTransparency = 1
+vars.ThemeControls.Parent = vars.ThemeRow
+for index, themeName in ipairs(vars.THEME_NAMES) do
+	local themeButton = Instance.new("TextButton")
+	themeButton.Name = themeName .. "Theme"
+	themeButton.Size = UDim2.fromOffset(48, 28)
+	themeButton.Position = UDim2.fromOffset((index - 1) * 52, 1)
+	themeButton.BackgroundColor3 = vars.COLORS.Surface3
+	themeButton.BorderSizePixel = 0
+	themeButton.Text = themeName
+	themeButton.TextColor3 = vars.COLORS.Text
+	themeButton.TextSize = 8
+	themeButton.TextScaled = true
+	themeButton.FontFace = vars.uiFont(vars.UI_WEIGHT)
+	themeButton.AutoButtonColor = false
+	themeButton.Parent = vars.ThemeControls
+	vars.addCorner(themeButton, 5)
+	vars.addStroke(themeButton, vars.COLORS.Border, 1, 0.15)
+	vars.themeButtons[themeName] = themeButton
+end
+
+vars.ShowUIRow = vars.createSettingRow("ShowUISetting", "Show UI on execution", "Keep the window visible whenever the script starts.", 62)
+vars.createSettingToggle(vars.ShowUIRow, "showUIOnExecution")
+
+vars.refreshThemeButtons = function()
+	for themeName, button in pairs(vars.themeButtons) do
+		local selected = vars.settings.theme == themeName
+		button.BackgroundColor3 = selected and vars.COLORS.Accent2 or vars.COLORS.Surface3
+		button.TextColor3 = selected and vars.COLORS.Text or vars.COLORS.Muted
+		local stroke = button:FindFirstChildOfClass("UIStroke")
+		if stroke then stroke.Color = selected and vars.COLORS.Accent or vars.COLORS.Border end
+	end
+end
+
+vars.applyTheme = function(themeName)
+	local newColors = vars.THEMES[themeName]
+	if not newColors then return end
+	local oldColors = vars.COLORS
+	local colorPairs = {}
+	for key, oldColor in pairs(oldColors) do
+		colorPairs[#colorPairs + 1] = {Old = oldColor, New = newColors[key] or oldColor}
+	end
+	local function remapColor(color)
+		for _, pair in ipairs(colorPairs) do
+			if color == pair.Old then return pair.New end
+		end
+		return color
+	end
+	for _, object in ipairs(vars.ScreenGui:GetDescendants()) do
+		pcall(function()
+			if object:IsA("GuiObject") then object.BackgroundColor3 = remapColor(object.BackgroundColor3) end
+			if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+				object.TextColor3 = remapColor(object.TextColor3)
+			end
+			if object:IsA("TextBox") then object.PlaceholderColor3 = remapColor(object.PlaceholderColor3) end
+			if object:IsA("UIStroke") then object.Color = remapColor(object.Color) end
+			if object:IsA("UIGradient") then
+				local points = {}
+				for _, point in ipairs(object.Color.Keypoints) do
+					points[#points + 1] = ColorSequenceKeypoint.new(point.Time, remapColor(point.Value))
+				end
+				object.Color = ColorSequence.new(points)
+			end
+		end)
+	end
+	vars.COLORS = newColors
+	vars.settings.theme = themeName
+	vars.saveSettings()
+	vars.MainGradient.Color = ColorSequence.new(newColors.Background:Lerp(newColors.Surface, 0.25), newColors.Background)
+	vars.refreshThemeButtons()
+	for _, refresh in pairs(vars.settingToggleButtons) do refresh() end
+	if vars.updatePlaceholderToggleVisual then vars.updatePlaceholderToggleVisual() end
+end
+
+for themeName, themeButton in pairs(vars.themeButtons) do
+	local selectedTheme = themeName
+	vars.wire(themeButton.Activated, function()
+		vars.applyTheme(selectedTheme)
+	end)
+end
+
+vars.updateSettingsPage = function()
+	local visible = not vars.minimized
+	vars.Title.Text = vars.settingsOpen and "Settings" or "Catalog Avatar"
+	vars.SettingsIcon.TextColor3 = vars.settingsOpen and vars.COLORS.Text or vars.COLORS.Muted
+	vars.SearchRow.Visible = visible and not vars.settingsOpen
+	vars.List.Visible = visible and not vars.settingsOpen
+	vars.SaveBar.Visible = visible and not vars.settingsOpen
+	vars.SettingsList.Visible = visible and vars.settingsOpen
+	vars.SettingsButton.Visible = visible
+end
+vars.wire(vars.SettingsButton.Activated, function()
+	if vars.minimized then return end
+	vars.settingsOpen = not vars.settingsOpen
+	vars.updateSettingsPage()
+end)
+vars.wire(vars.SettingsButton.MouseEnter, function()
+	vars.TweenService:Create(vars.SettingsButton, TweenInfo.new(0.12), {BackgroundColor3 = vars.COLORS.Surface3}):Play()
+	vars.TweenService:Create(vars.SettingsIcon, TweenInfo.new(0.12), {TextColor3 = vars.COLORS.Text}):Play()
+end)
+vars.wire(vars.SettingsButton.MouseLeave, function()
+	vars.TweenService:Create(vars.SettingsButton, TweenInfo.new(0.12), {BackgroundColor3 = vars.COLORS.Surface3}):Play()
+	vars.TweenService:Create(vars.SettingsIcon, TweenInfo.new(0.12), {TextColor3 = vars.settingsOpen and vars.COLORS.Text or vars.COLORS.Muted}):Play()
+end)
+vars.refreshThemeButtons()
+vars.updateSettingsPage()
+vars.HideBindButton.Text = vars.settings.hideBind ~= "" and tostring(vars.settings.hideBind or "RightShift") or "None"
+
+vars.setUIVisible = function(visible)
+	visible = visible == true
+	vars.Main.Visible = visible
+	vars.MainShadowOuter.Visible = visible
+	vars.MainShadowInner.Visible = visible
+	if not visible and vars.stopHoverPreview then vars.stopHoverPreview() end
+end
+
+vars.wire(vars.UserInputService.InputBegan, function(input)
+	if vars.settingsCapturingBind then
+		if input.KeyCode == Enum.KeyCode.Unknown then return end
+		if input.KeyCode == Enum.KeyCode.Escape then
+			vars.settingsCapturingBind = false
+			vars.HideBindButton.Text = tostring(vars.settings.hideBind or "None")
+			vars.HideBindButton.TextColor3 = vars.COLORS.Text
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete then
+			vars.settings.hideBind = ""
+		else
+			vars.settings.hideBind = input.KeyCode.Name
+		end
+		vars.settingsCapturingBind = false
+		vars.HideBindButton.Text = vars.settings.hideBind ~= "" and vars.settings.hideBind or "None"
+		vars.HideBindButton.TextColor3 = vars.COLORS.Text
+		vars.saveSettings()
+		return
+	end
+	if input.KeyCode ~= Enum.KeyCode.Unknown and vars.settings.hideBind ~= "" and input.KeyCode.Name == vars.settings.hideBind then
+		if vars.UserInputService:GetFocusedTextBox() then return end
+		vars.setUIVisible(not vars.Main.Visible)
+	end
+end)
+
+vars.Footer = Instance.new("Frame")
+vars.Footer.Name = "Footer"
+vars.Footer.Size = UDim2.fromOffset(0, 0)
+vars.Footer.Position = UDim2.fromOffset(0, 0)
+vars.Footer.BackgroundTransparency = 1
+vars.Footer.Visible = false
+vars.Footer.Parent = vars.Main
+
+vars.StatusDot = Instance.new("Frame")
+vars.StatusDot.Name = "StatusDot"
+vars.StatusDot.Size = UDim2.fromOffset(0, 0)
+vars.StatusDot.Visible = false
+vars.StatusDot.Parent = vars.Footer
+
+vars.Status = Instance.new("TextLabel")
+vars.Status.Name = "Status"
+vars.Status.Size = UDim2.fromOffset(0, 0)
+vars.Status.Visible = false
+vars.Status.Text = "Initializing..."
+vars.Status.Parent = vars.Footer
+
+vars.WearButton = Instance.new("TextButton")
+vars.WearButton.Name = "WearButton"
+vars.WearButton.Size = UDim2.fromOffset(0, 0)
+vars.WearButton.Visible = false
+vars.WearButton.Text = "TRY ON"
+vars.WearButton.Parent = vars.Footer
+
+vars.updateWearButtonState = function()
+	
+end
+
+vars.ErrorPopup = Instance.new("Frame")
+vars.ErrorPopup.Name = "WearDiagnostics"
+vars.ErrorPopup.Size = UDim2.new(0.88, 0, 0, 168)
+vars.ErrorPopup.Position = UDim2.new(0.06, 0, 0.5, -84)
+vars.ErrorPopup.BackgroundColor3 = Color3.fromRGB(24, 17, 23)
+vars.ErrorPopup.BorderSizePixel = 0
+vars.ErrorPopup.Visible = false
+vars.ErrorPopup.ZIndex = 60
+vars.ErrorPopup.Parent = vars.Main
+vars.addCorner(vars.ErrorPopup, 12)
+vars.addStroke(vars.ErrorPopup, Color3.fromRGB(126, 57, 74), 1)
+
+vars.ErrorTitle = Instance.new("TextLabel")
+vars.ErrorTitle.Name = "ErrorTitle"
+vars.ErrorTitle.Size = UDim2.new(1, -44, 0, 28)
+vars.ErrorTitle.Position = UDim2.new(0, 12, 0, 6)
+vars.ErrorTitle.BackgroundTransparency = 1
+vars.ErrorTitle.Text = "error or warning stuff"
+vars.ErrorTitle.TextColor3 = Color3.fromRGB(255, 128, 148)
+vars.ErrorTitle.TextSize = 12
+vars.ErrorTitle.FontFace = vars.uiFont(vars.UI_WEIGHT)
+vars.ErrorTitle.TextXAlignment = Enum.TextXAlignment.Left
+vars.ErrorTitle.ZIndex = 61
+vars.ErrorTitle.Parent = vars.ErrorPopup
+vars.addPadding(vars.ErrorTitle, 1)
+
+vars.ErrorCloseBtn = vars.createButton(vars.ErrorPopup, "ErrorClose", "X", Color3.fromRGB(60, 29, 38), Color3.fromRGB(90, 40, 52))
+vars.ErrorCloseBtn.Size = UDim2.new(0, 24, 0, 24)
+vars.ErrorCloseBtn.Position = UDim2.new(1, -31, 0, 8)
+vars.ErrorCloseBtn.TextSize = 15
+vars.ErrorCloseBtn.ZIndex = 62
+
+vars.ErrorScroll = Instance.new("ScrollingFrame")
+vars.ErrorScroll.Name = "ErrorScroll"
+vars.ErrorScroll.Size = UDim2.new(1, -20, 1, -44)
+vars.ErrorScroll.Position = UDim2.new(0, 10, 0, 38)
+vars.ErrorScroll.BackgroundTransparency = 1
+vars.ErrorScroll.BorderSizePixel = 0
+vars.ErrorScroll.ScrollBarThickness = 3
+vars.ErrorScroll.ScrollBarImageColor3 = Color3.fromRGB(160, 80, 95)
+vars.ErrorScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+vars.ErrorScroll.ZIndex = 61
+vars.ErrorScroll.Parent = vars.ErrorPopup
+
+vars.ErrorText = Instance.new("TextLabel")
+vars.ErrorText.Name = "FullError"
+vars.ErrorText.Size = UDim2.new(1, -6, 0, 0)
+vars.ErrorText.AutomaticSize = Enum.AutomaticSize.Y
+vars.ErrorText.BackgroundTransparency = 1
+vars.ErrorText.Text = ""
+vars.ErrorText.TextColor3 = Color3.fromRGB(255, 210, 220)
+vars.ErrorText.TextSize = 11
+vars.ErrorText.Font = Enum.Font.Code
+vars.ErrorText.TextWrapped = true
+vars.ErrorText.TextXAlignment = Enum.TextXAlignment.Left
+vars.ErrorText.TextYAlignment = Enum.TextYAlignment.Top
+vars.ErrorText.ZIndex = 62
+vars.ErrorText.Parent = vars.ErrorScroll
+vars.addPadding(vars.ErrorText, 1)
+
+vars.wire(vars.ErrorCloseBtn.Activated, function() vars.ErrorPopup.Visible = false end)
+
+vars.clearDiagnostics = function()	vars.ErrorPopup.Visible = false
+	vars.ErrorText.Text = ""
+	vars.ErrorScroll.CanvasPosition = Vector2.zero
+end
+
+vars.showDiagnostics = function(summary, detail)	vars.Status.Text = tostring(summary or "Wear failed.")
+	vars.ErrorText.Text = tostring(detail or "No additional error text was returned.")
+	vars.ErrorPopup.Visible = true
+	task.defer(function()
+		if vars.ErrorScroll.Parent then vars.ErrorScroll.CanvasPosition = Vector2.zero end
+	end)
+end
+
+vars.SEATED_TRY_ON_BLOCK_MESSAGE = "Please wear avatars while standing still. Cannot wear avatars while sitting at the moment because of the avatar placement glitch similar to wearing while flying and wearing while doing a forward/backward swim. The bug/glitch is under maintenance and is fixing right away. Thank you for understanding.\n\nKnightingale."
+
+vars.isCharacterCurrentlySitting = function(character, humanoid)	humanoid = humanoid or (character and character:FindFirstChildOfClass("Humanoid"))
+	if not humanoid then return false end
+
+	local state = humanoid:GetState()
+	return humanoid.Sit
+		or humanoid.SeatPart ~= nil
+		or state == Enum.HumanoidStateType.Seated
+end
+
+vars.showSeatedTryOnBlocked = function()	vars.showDiagnostics("[!] Cannot wear avatars while sitting.", vars.SEATED_TRY_ON_BLOCK_MESSAGE)
+end
+
+vars.accessoryPropertyNames = {
+	"HatAccessory", "HairAccessory", "FaceAccessory", "NeckAccessory",
+	"ShouldersAccessory", "FrontAccessory", "BackAccessory", "WaistAccessory",
+	"JacketAccessory", "ShortsAccessory", "SweaterAccessory", "TShirtAccessory",
+	"PantsAccessory", "ShoesAccessory", "DressSkirtAccessory", "EyelashAccessory",
+	"EyebrowAccessory", "MoodAccessory"
+}
+
+vars.rgbForSave = function(color)
+	if not color then return {r = 255, g = 255, b = 255} end
+	return {
+		r = math.floor(color.R * 255 + 0.5),
+		g = math.floor(color.G * 255 + 0.5),
+		b = math.floor(color.B * 255 + 0.5)
+	}
+end
+
+vars.vectorForSave = function(value, fallback)
+	fallback = fallback or Vector3.zero
+	if typeof(value) == "Vector3" then
+		return {X = value.X, Y = value.Y, Z = value.Z}
+	end
+	if type(value) == "table" then
+		return {
+			X = tonumber(value.X or value.x) or fallback.X,
+			Y = tonumber(value.Y or value.y) or fallback.Y,
+			Z = tonumber(value.Z or value.z) or fallback.Z
+		}
+	end
+	return {X = fallback.X, Y = fallback.Y, Z = fallback.Z}
+end
+
+vars.getSavedHeadShape = function(desc)
+	local shape = ""
+	pcall(function()
+		for _, child in ipairs(desc:GetChildren()) do
+			if child:IsA("BodyPartDescription") and child.BodyPart == Enum.BodyPart.Head then
+				local value = tostring(child.HeadShape or "")
+				if value ~= "" then shape = value break end
+			end
+		end
+	end)
+	return shape
+end
+
+vars.getSavedMakeups = function(desc)
+	local result, seen = {}, {}
+	local function addMakeup(makeup)
+		if not makeup then return end
+		local assetId = tonumber(makeup.AssetId)
+		if not assetId or assetId <= 0 then return end
+		local makeupType = makeup.MakeupType
+		local typeName = makeupType and makeupType.Name or tostring(makeupType or "")
+		local order = tonumber(makeup.Order) or 1
+		local key = tostring(assetId) .. "|" .. typeName .. "|" .. tostring(order)
+		if seen[key] then return end
+		seen[key] = true
+		result[#result + 1] = {Order = order, AssetId = assetId, MakeupType = typeName}
+	end
+	pcall(function()
+		for _, child in ipairs(desc:GetChildren()) do
+			if child:IsA("MakeupDescription") then addMakeup(child) end
+		end
+	end)
+	pcall(function()
+		if #result == 0 and type(desc.GetMakeups) == "function" then
+			for _, makeup in ipairs(desc:GetMakeups()) do addMakeup(makeup) end
+		end
+	end)
+	return result
+end
+
+vars.getSavedLayeredAccessories = function(desc)
+	local result = {}
+	pcall(function()
+		if type(desc.GetAccessories) ~= "function" then return end
+		for _, accessory in ipairs(desc:GetAccessories(true)) do
+			if accessory.IsLayered then
+				result[#result + 1] = {
+					Rotation = vars.vectorForSave(accessory.Rotation),
+					AssetId = accessory.AssetId,
+					AccessoryType = accessory.AccessoryType and accessory.AccessoryType.Name or "Unknown",
+					Position = vars.vectorForSave(accessory.Position),
+					Order = accessory.Order or 1,
+					IsLayered = true,
+					Puffiness = accessory.Puffiness or 0.5,
+					Scale = vars.vectorForSave(accessory.Scale, Vector3.one)
+				}
+			end
+		end
+	end)
+	return result
+end
+
+vars.getSavedAccessoryRefinements = function(desc, character)
+	local refinements = {}
+	pcall(function()
+		if character then
+			local raw = character:GetAttribute("AccessoryRefinements") or desc:GetAttribute("AccessoryRefinements")
+			if raw then
+				local decoded = type(raw) == "string" and vars.HttpService:JSONDecode(raw) or raw
+				if type(decoded) == "table" then
+					for id, value in pairs(decoded) do refinements[tostring(id)] = value end
+				end
+			end
+		end
+	end)
+	pcall(function()
+		if type(desc.GetAccessories) ~= "function" then return end
+		for _, accessory in ipairs(desc:GetAccessories(true)) do
+			local id = tostring(accessory.AssetId or 0)
+			if id ~= "0" then
+				local pos = accessory.Position
+				local scale = accessory.Scale
+				local rot = accessory.Rotation
+				local hasPos = pos and pos.Magnitude > 0.0001
+				local hasScale = scale and (math.abs(scale.X - 1) > 0.0001 or math.abs(scale.Y - 1) > 0.0001 or math.abs(scale.Z - 1) > 0.0001)
+				local hasRot = rot and rot.Magnitude > 0.0001
+				if hasPos or hasScale or hasRot then
+					local ref = type(refinements[id]) == "table" and refinements[id] or {}
+					if hasPos then ref.Position = vars.vectorForSave(pos) end
+					if hasScale then ref.Scale = vars.vectorForSave(scale, Vector3.one) end
+					if hasRot then ref.Rotation = vars.vectorForSave(rot) end
+					refinements[id] = ref
+				end
+			end
+		end
+	end)
+	return refinements
+end
+
+vars.createCopiedProperties = function(desc, character)
+	if not desc then return nil end
+	local categories = {
+		"HatAccessory", "HairAccessory", "FaceAccessory", "NeckAccessory", "ShouldersAccessory",
+		"FrontAccessory", "BackAccessory", "WaistAccessory", "JacketAccessory", "ShortsAccessory",
+		"SweaterAccessory", "TShirtAccessory", "PantsAccessory", "ShoesAccessory", "DressSkirtAccessory",
+		"EyelashAccessory", "EyebrowAccessory", "MoodAccessory"
+	}
+	local accLists = {}
+	for _, category in ipairs(categories) do accLists[category] = {} end
+	local function add(category, id)
+		if not accLists[category] then return end
+		id = tostring(id or "")
+		if id ~= "" and id ~= "0" and not table.find(accLists[category], id) then table.insert(accLists[category], id) end
+	end
+	for _, category in ipairs(categories) do
+		pcall(function()
+			for id in tostring(desc[category] or ""):gmatch("%d+") do add(category, id) end
+		end)
+	end
+	pcall(function()
+		if type(desc.GetAccessories) == "function" then
+			local typeToCategory = {
+				[Enum.AccessoryType.Hat] = "HatAccessory", [Enum.AccessoryType.Hair] = "HairAccessory",
+				[Enum.AccessoryType.Face] = "FaceAccessory", [Enum.AccessoryType.Neck] = "NeckAccessory",
+				[Enum.AccessoryType.Shoulder] = "ShouldersAccessory", [Enum.AccessoryType.Front] = "FrontAccessory",
+				[Enum.AccessoryType.Back] = "BackAccessory", [Enum.AccessoryType.Waist] = "WaistAccessory",
+				[Enum.AccessoryType.TShirt] = "TShirtAccessory", [Enum.AccessoryType.Shirt] = "ShirtAccessory",
+				[Enum.AccessoryType.Pants] = "PantsAccessory", [Enum.AccessoryType.Jacket] = "JacketAccessory",
+				[Enum.AccessoryType.Sweater] = "SweaterAccessory", [Enum.AccessoryType.Shorts] = "ShortsAccessory",
+				[Enum.AccessoryType.LeftShoe] = "ShoesAccessory", [Enum.AccessoryType.RightShoe] = "ShoesAccessory",
+				[Enum.AccessoryType.DressSkirt] = "DressSkirtAccessory", [Enum.AccessoryType.Eyebrow] = "EyebrowAccessory",
+				[Enum.AccessoryType.Eyelash] = "EyelashAccessory"
+			}
+			for _, accessory in ipairs(desc:GetAccessories(true)) do
+				if not accessory.IsLayered then
+					local category = typeToCategory[accessory.AccessoryType]
+					if category then add(category, accessory.AssetId) end
+				end
+			end
+		end
+	end)
+	local props = {
+		WalkAnimation = desc.WalkAnimation or 0, MoodAnimation = desc.MoodAnimation or 0,
+		ClimbAnimation = desc.ClimbAnimation or 0, FallAnimation = desc.FallAnimation or 0,
+		RunAnimation = desc.RunAnimation or 0, SwimAnimation = desc.SwimAnimation or 0,
+		IdleAnimation = desc.IdleAnimation or 0, JumpAnimation = desc.JumpAnimation or 0,
+		Face = desc.Face or 0, Shirt = desc.Shirt or 0, Pants = desc.Pants or 0, GraphicTShirt = desc.GraphicTShirt or 0,
+		RightArmColor = vars.rgbForSave(desc.RightArmColor), TorsoColor = vars.rgbForSave(desc.TorsoColor),
+		RightLegColor = vars.rgbForSave(desc.RightLegColor), LeftLegColor = vars.rgbForSave(desc.LeftLegColor),
+		LeftArmColor = vars.rgbForSave(desc.LeftArmColor), HeadColor = vars.rgbForSave(desc.HeadColor),
+		Head = desc.Head or 0, Torso = desc.Torso or 0, LeftArm = desc.LeftArm or 0, RightArm = desc.RightArm or 0,
+		LeftLeg = desc.LeftLeg or 0, RightLeg = desc.RightLeg or 0, HeadShape = vars.getSavedHeadShape(desc),
+		MakeupItems = vars.getSavedMakeups(desc), ProportionScale = desc.ProportionScale or 0, DepthScale = desc.DepthScale or 1,
+		HeightScale = desc.HeightScale or 1, WidthScale = desc.WidthScale or 1, BodyTypeScale = desc.BodyTypeScale or 0,
+		HeadScale = desc.HeadScale or 1, LayeredAccessories = vars.getSavedLayeredAccessories(desc),
+		AccessoryRefinements = vars.getSavedAccessoryRefinements(desc, character), StaticFacialAnimation = false
+	}
+	for _, category in ipairs(categories) do props[category] = table.concat(accLists[category], ",") end
+	pcall(function() props.StaticFacialAnimation = desc.StaticFacialAnimation == true end)
+	pcall(function()
+		local all = {}
+		for _, accessory in ipairs(desc:GetAccessories(true)) do
+			local entry = {AssetId = accessory.AssetId, AccessoryType = accessory.AccessoryType and accessory.AccessoryType.Name or "Unknown", IsLayered = accessory.IsLayered == true}
+			if accessory.Order ~= nil then entry.Order = accessory.Order end
+			if accessory.Puffiness ~= nil then entry.Puffiness = accessory.Puffiness end
+			all[#all + 1] = entry
+		end
+		props.AllAccessories = all
+	end)
+	pcall(function() if type(desc.GetEmotes) == "function" then props.Emotes = desc:GetEmotes() end end)
+	pcall(function() if type(desc.GetEquippedEmotes) == "function" then props.EquippedEmotes = desc:GetEquippedEmotes() end end)
+	return props
+end
+
+vars.getAvatarSignature = function(properties, rigType)
+	local ok, result = pcall(function()
+		return vars.HttpService:JSONEncode({Properties = properties, RigType = tostring(rigType)})
+	end)
+	return ok and result or tostring(properties)
+end
+
+vars.ensureAvatarFolder = function()
+	if type(makefolder) ~= "function" then return false end
+	if type(isfolder) ~= "function" then return false end
+	local ok = pcall(function() if not isfolder(vars.AVATARS_FOLDER) then makefolder(vars.AVATARS_FOLDER) end end)
+	return ok
+end
+
+vars.getAvatarFilePath = function(index)
+	return vars.AVATARS_FOLDER .. "/" .. vars.AVATAR_FILE_PREFIX .. tostring(index) .. vars.AVATAR_FILE_EXTENSION
+end
+
+vars.getNextAvatarFilePath = function(displayName)
+	vars.ensureAvatarFolder()
+	if type(isfile) ~= "function" then return nil end
+
+	local baseName = vars.sanitizeAvatarFileName(displayName or "Avatar")
+	if not baseName then return nil end
+	baseName = baseName:sub(1, -5)
+
+	for index = 1, 10000 do
+		local candidateName = baseName
+		if index > 1 then
+			candidateName = baseName .. tostring(index)
+		end
+		local path = vars.AVATARS_FOLDER .. "/" .. candidateName .. vars.AVATAR_FILE_EXTENSION
+		local exists = false
+		pcall(function() exists = isfile(path) end)
+		if not exists then return path end
+	end
+	return nil
+end
+
+vars.readAvatarFiles = function()
+	local result = {}
+	if type(readfile) ~= "function" then return result end
+	vars.ensureAvatarFolder()
+	local paths = {}
+	if type(listfiles) == "function" then
+		pcall(function()
+			for _, path in ipairs(listfiles(vars.AVATARS_FOLDER)) do
+				if tostring(path):lower():match("%.ava$") then paths[#paths + 1] = path end
+			end
+		end)
+	end
+	if #paths == 0 and type(isfile) == "function" then
+		for index = 1, 10000 do
+			local path = vars.getAvatarFilePath(index)
+			local exists = false
+			pcall(function() exists = isfile(path) end)
+			if exists then paths[#paths + 1] = path end
+		end
+	end
+	table.sort(paths, function(a, b)
+		return tostring(a):lower() < tostring(b):lower()
+	end)
+	for _, path in ipairs(paths) do
+		local ok, data = pcall(function() return vars.HttpService:JSONDecode(readfile(path)) end)
+		if ok and type(data) == "table" and type(data.Properties) == "table" then
+			data.FileName = data.FileName or tostring(path):match("([^/\\]+)$")
+			data.Source = "ava"
+			result[#result + 1] = data
+		end
+	end
+	return result
+end
+
+vars.writeAvatarFile = function(data)
+	if type(writefile) ~= "function" then return false, "The executor does not provide writefile()." end
+	vars.ensureAvatarFolder()
+	local path = data.FilePath or vars.getNextAvatarFilePath(data.DisplayName or data.Name)
+	if not path then return false, "No free avatar filename was found." end
+	data.FilePath = path
+	data.FileName = tostring(path):match("([^/\\]+)$") or path
+	data.Source = "ava"
+	local ok, err = pcall(function() writefile(path, vars.HttpService:JSONEncode(data)) end)
+	if not ok then return false, tostring(err) end
+	return true, path
+end
+
+vars.sanitizeAvatarFileName = function(name)
+	name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	name = name:gsub("[<>:\"/\\|%?%*]", "-")
+	name = name:gsub("[%. ]+$", "")
+	if name == "" then return nil end
+	if name:lower():sub(-4) == ".ava" then name = name:sub(1, -5) end
+	if name == "" then return nil end
+	return name .. ".ava"
+end
+
+vars.renameAvatarFile = function(data, newName)
+	if not data or data.Source ~= "ava" then
+		return false, "This is not a .ava avatar file."
+	end
+	if type(writefile) ~= "function" or type(isfile) ~= "function" or type(delfile) ~= "function" then
+		return false, "The executor must provide writefile(), isfile(), and delfile()."
+	end
+	local fileName = vars.sanitizeAvatarFileName(newName)
+	if not fileName then return false, "The filename is empty or invalid." end
+	vars.ensureAvatarFolder()
+	local oldPath = data.FilePath
+	if not oldPath and data.FileName then oldPath = vars.AVATARS_FOLDER .. "/" .. tostring(data.FileName) end
+	if not oldPath then return false, "The avatar file path is unavailable." end
+	local newPath = vars.AVATARS_FOLDER .. "/" .. fileName
+
+	if oldPath:lower() ~= newPath:lower() then
+		local exists = false
+		pcall(function() exists = isfile(newPath) end)
+		if exists then return false, "An avatar with that filename already exists." end
+	end
+
+	local displayName = tostring(newName):gsub("^%s+", ""):gsub("%s+$", "")
+	local rewritten = {}
+	for key, value in pairs(data) do rewritten[key] = value end
+	rewritten.FilePath = newPath
+	rewritten.FileName = fileName
+	rewritten.DisplayName = displayName
+	rewritten.Source = "ava"
+
+	local encodedOk, encoded = pcall(function()
+		return vars.HttpService:JSONEncode(rewritten)
+	end)
+	if not encodedOk then return false, tostring(encoded) end
+
+	
+	
+	local wroteNew, writeErr = pcall(function() writefile(newPath, encoded) end)
+	if not wroteNew then return false, tostring(writeErr) end
+
+	if oldPath:lower() ~= newPath:lower() then
+		local deletedOld, deleteErr = pcall(function() delfile(oldPath) end)
+		if not deletedOld then
+			
+			pcall(function() delfile(newPath) end)
+			return false, tostring(deleteErr)
+		end
+	end
+
+	for key, value in pairs(rewritten) do data[key] = value end
+	return true, newPath
+end
+
+vars.buildSavedAvatarData = function(player)
+	if not player or not player.Character then return nil, "Player character is unavailable." end
+	local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return nil, "Humanoid is unavailable." end
+	local ok, desc = pcall(function() return humanoid:GetAppliedDescription() end)
+	if not ok or not desc then return nil, "Could not read the currently applied avatar." end
+	local properties = vars.createCopiedProperties(desc, player.Character)
+	if type(properties) ~= "table" then return nil, "Could not serialize the avatar." end
+	local rigType = humanoid.RigType
+	local data = {
+		Name = player.Name,
+		UserId = player.UserId,
+		DisplayName = player.DisplayName,
+		Properties = properties,
+		RigType = (rigType == Enum.HumanoidRigType.R6) and "R6" or "R15",
+		Signature = vars.getAvatarSignature(properties, rigType),
+		Order = 1
+	}
+	return data
+end
+
+vars.notifyCatalogAvatarCreator = function()
+	if not vars.IS_CATALOG_AVATAR_CREATOR then return end
+	local payload = {
+		Title = "Catalog Avatar",
+		Text = "You are in Catalog Avatar Creator, therefore your avatars will be FE and will be saved to \"Saved Outfits\"",
+		Duration = 8
+	}
+	task.spawn(function()
+		for _ = 1, 12 do
+			if not vars.scriptAlive then return end
+			local ok = pcall(function()
+				vars.StarterGui:SetCore("SendNotification", payload)
+			end)
+			if ok then return end
+			task.wait(0.5)
+		end
+	end)
+end
+
+vars.getCatalogWearRemotes = function()
+	if not vars.IS_CATALOG_AVATAR_CREATOR then return nil, nil end
+	if not vars.CATALOG_EVENTS or not vars.CATALOG_EVENTS.Parent then
+		vars.CATALOG_EVENTS = vars.ReplicatedStorage:FindFirstChild("Events")
+	end
+	vars.CATALOG_GUI_REMOTE = vars.CATALOG_EVENTS and vars.CATALOG_EVENTS:FindFirstChild("CatalogGuiRemote")
+	vars.SAVED_OUTFITS_REMOTE = vars.CATALOG_EVENTS and vars.CATALOG_EVENTS:FindFirstChild("SavedOutfitsRemote")
+	return vars.CATALOG_GUI_REMOTE, vars.SAVED_OUTFITS_REMOTE
+end
+
+vars.wearAvatarThroughCatalog = function(data)
+	if not vars.IS_CATALOG_AVATAR_CREATOR then return false, "Not in Catalog Avatar Creator." end
+	if not data or type(data.Properties) ~= "table" then return false, "Avatar has no saved properties." end
+	local catalogGuiRemote = vars.getCatalogWearRemotes()
+	if not catalogGuiRemote then return false, "CatalogGuiRemote was not found." end
+
+	local rigTypeEnum = (tostring(data.RigType):find("R6") and Enum.HumanoidRigType.R6) or Enum.HumanoidRigType.R15
+	local cleanProps = {}
+	for key, value in pairs(data.Properties) do
+		if key ~= "Emotes" and key ~= "EquippedEmotes" and key ~= "AllAccessories" then
+			cleanProps[key] = value
+		end
+	end
+
+	local payload = {
+		Properties = cleanProps,
+		Action = "CreateAndWearHumanoidDescription",
+		RigType = rigTypeEnum
+	}
+	local ok, result = pcall(function()
+		return catalogGuiRemote:InvokeServer(payload)
+	end)
+	if not ok then return false, tostring(result) end
+	return true, result
+end
+
+vars.saveAvatarToCatalogOutfit = function(data)
+	if not vars.IS_CATALOG_AVATAR_CREATOR then return false, "Not in Catalog Avatar Creator." end
+	if not data or not data.Properties then return false, "Avatar has no saved properties." end
+	local _, savedOutfitsRemote = vars.getCatalogWearRemotes()
+	if not savedOutfitsRemote then return false, "SavedOutfitsRemote was not found." end
+
+	local okWear, wearErr = vars.wearAvatarThroughCatalog(data)
+	if not okWear then return false, wearErr end
+
+	local username = tostring(data.Name or data.Username or "Unknown")
+	local outfitName = "Avatar Saver: " .. username
+	local ok, result = pcall(function()
+		return savedOutfitsRemote:InvokeServer({
+			OutfitName = outfitName,
+			Configs = {},
+			Action = "CreateNewOutfit"
+		})
+	end)
+	if not ok then return false, tostring(result) end
+	return true, outfitName, result
+end
+
+vars.notifyCatalogAvatarCreator()
+
+vars.buildSavedAvatarDataFromUsername = function(username)
+	username = tostring(username or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	username = username:gsub("^@", "")
+	if username == "" then return nil, "Enter a Roblox username first." end
+
+	local okId, userId = pcall(function()
+		return vars.Players:GetUserIdFromNameAsync(username)
+	end)
+	if not okId or not userId then
+		return nil, "Could not find Roblox user @" .. username .. "."
+	end
+
+	local desc
+	local descOk, descResult = pcall(function()
+		if type(vars.Players.GetHumanoidDescriptionFromUserIdAsync) == "function" then
+			return vars.Players:GetHumanoidDescriptionFromUserIdAsync(userId)
+		end
+		return vars.Players:GetHumanoidDescriptionFromUserId(userId)
+	end)
+	if not descOk or not descResult then
+		return nil, "Could not load the profile avatar for @" .. username .. "."
+	end
+	desc = descResult
+
+	local properties = vars.createCopiedProperties(desc, nil)
+	if type(properties) ~= "table" then
+		return nil, "Could not serialize the profile avatar for @" .. username .. "."
+	end
+
+	local localHumanoid = vars.LocalPlayer.Character and vars.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+	local rigType = localHumanoid and localHumanoid.RigType or Enum.HumanoidRigType.R6
+	local displayName = username
+	pcall(function()
+		local fetchedPlayer = vars.Players:GetPlayerByUserId(userId)
+		if fetchedPlayer then displayName = fetchedPlayer.DisplayName end
+	end)
+
+	local data = {
+		Name = username,
+		Username = username,
+		UserId = userId,
+		DisplayName = displayName,
+		Properties = properties,
+		RigType = (rigType == Enum.HumanoidRigType.R6) and "R6" or "R15",
+		Signature = vars.getAvatarSignature(properties, rigType),
+		Order = 1
+	}
+	return data
+end
+
+vars.findExactSavedAvatarMatch = function(data)
+	if type(data) ~= "table" then return nil end
+	local targetSignature = data.Signature
+	if not targetSignature and data.Properties then
+		targetSignature = vars.getAvatarSignature(data.Properties, data.RigType or "R6")
+	end
+	for _, existing in ipairs(vars.ui.savedAvatars or {}) do
+		local existingSignature = existing.Signature
+		if not existingSignature and existing.Properties then
+			existingSignature = vars.getAvatarSignature(existing.Properties, existing.RigType or "R6")
+			existing.Signature = existingSignature
+		end
+		if targetSignature and existingSignature and targetSignature == existingSignature then
+			return existing
+		end
+	end
+	return nil
+end
+
+vars.saveAndWearUsernameAvatar = function(rawUsername)
+	local username = tostring(rawUsername or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	username = username:gsub("^@", "")
+	if username == "" then
+		return false, "Enter a Roblox username first."
+	end
+
+	if vars.ui.selectingPlayer then vars.stopPlayerSelection() end
+	if vars.tryOnActive or vars.localTryOnModel or vars.localTryOnBuilding or vars.placeholderR6Active then
+		vars.tryOnActive = false
+		vars.stopLocalTryOn(false)
+	end
+	vars.ui.selectedAvatar = nil
+	vars.updateRowVisuals(nil)
+
+	local data, buildErr = vars.buildSavedAvatarDataFromUsername(username)
+	if not data then return false, buildErr end
+
+	-- Exact 1:1 duplicate check. Never create a second file/outfit for an identical avatar.
+	local existingMatch = vars.findExactSavedAvatarMatch(data)
+	if existingMatch then
+		data = existingMatch
+		vars.ui.selectedAvatar = data
+		vars.populateAvatarList()
+		vars.updateRowVisuals(data)
+
+		if vars.IS_CATALOG_AVATAR_CREATOR then
+			local wearOk, wearErr = vars.wearAvatarThroughCatalog(data)
+			if not wearOk then
+				vars.showDiagnostics("Existing avatar could not be equipped.", tostring(wearErr))
+				return false, wearErr
+			end
+			vars.Status.Text = "[FE] Already saved — equipped existing avatar: " .. tostring(data.Name or data.Username or username)
+		else
+			vars.Status.Text = "[OK] Already saved — equipped existing avatar: " .. tostring(data.Name or data.Username or username)
+			task.defer(function()
+				if vars.scriptAlive and vars.ui.selectedAvatar == data then
+					vars.tryOnSelectedAvatarLocally()
+				end
+			end)
+		end
+		vars.clearDiagnostics()
+		return true, data
+	end
+
+	local isNewFile = data.Source ~= "ava" or not data.FilePath
+	if isNewFile then
+		local okWrite, pathOrErr = vars.writeAvatarFile(data)
+		if not okWrite then return false, pathOrErr end
+		data.FilePath = pathOrErr
+		data.FileName = tostring(pathOrErr):match("([^/\\]+)$") or pathOrErr
+		data.Source = "ava"
+		vars.ui.savedAvatars = vars.ui.savedAvatars or {}
+		table.insert(vars.ui.savedAvatars, 1, data)
+	end
+
+	vars.ui.selectedAvatar = data
+	vars.populateAvatarList()
+	vars.updateRowVisuals(data)
+
+	if vars.IS_CATALOG_AVATAR_CREATOR then
+		local catalogOk, catalogName, catalogErr = vars.saveAvatarToCatalogOutfit(data)
+		if not catalogOk then
+			vars.showDiagnostics("CAC avatar save/wear failed.", tostring(catalogErr))
+			return false, catalogErr
+		end
+		vars.Status.Text = "[FE] Wore @" .. username .. " and saved to Saved Outfits as " .. tostring(catalogName)
+		vars.clearDiagnostics()
+		return true, data
+	end
+
+	vars.Status.Text = "[...] Wearing profile avatar: @" .. username
+	vars.clearDiagnostics()
+	task.defer(function()
+		if vars.scriptAlive and vars.ui.selectedAvatar == data then
+			vars.tryOnSelectedAvatarLocally()
+		end
+	end)
+	return true, data
+end
+
+vars.savePlayerAvatar = function(player)
+	local data, err = vars.buildSavedAvatarData(player)
+	if not data then return false, err end
+	if vars.findExactSavedAvatarMatch(data) then
+		return false, "you already have that exact avatar"
+	end
+	local ok, pathOrErr = vars.writeAvatarFile(data)
+	if not ok then return false, pathOrErr end
+	data.FilePath = pathOrErr
+	data.FileName = tostring(pathOrErr):match("([^/\\]+)$") or pathOrErr
+	vars.ui.savedAvatars = vars.ui.savedAvatars or {}
+	table.insert(vars.ui.savedAvatars, 1, data)
+	vars.ui.selectedAvatar = data
+	return true, data
+end
+
+vars.stopPlayerSelection = function()
+	vars.ui.selectingPlayer = false
+	vars.ui.selectionPlayer = nil
+	if vars.ui.selectionHighlight then
+		pcall(function() vars.ui.selectionHighlight:Destroy() end)
+		vars.ui.selectionHighlight = nil
+	end
+	if vars.SaveClickedButton then
+		vars.SaveClickedButton.Text = "SAVE OTHER"
+		vars.SaveClickedButton.BackgroundColor3 = vars.COLORS.Surface3
+	end
+end
+
+vars.setPlayerSelectionHighlight = function(player)
+	if not player or player == vars.LocalPlayer or not player.Character then
+		if vars.ui.selectionHighlight then pcall(function() vars.ui.selectionHighlight:Destroy() end) vars.ui.selectionHighlight = nil end
+		vars.ui.selectionPlayer = nil
+		return
+	end
+	if vars.ui.selectionPlayer == player and vars.ui.selectionHighlight and vars.ui.selectionHighlight.Parent then return end
+	if vars.ui.selectionHighlight then pcall(function() vars.ui.selectionHighlight:Destroy() end) end
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "AvatarSaveSelectionHighlight"
+	highlight.Adornee = player.Character
+	highlight.FillColor = vars.COLORS.Accent
+	highlight.FillTransparency = 0.72
+	highlight.OutlineColor = vars.COLORS.AccentHover
+	highlight.OutlineTransparency = 0.05
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Parent = vars.ScreenGui
+	vars.ui.selectionHighlight = highlight
+	vars.ui.selectionPlayer = player
+end
+
+vars.getPlayerFromScreenPosition = function(position)
+	local camera = vars.Workspace.CurrentCamera
+	if not camera then return nil end
+	local ray = camera:ScreenPointToRay(position.X, position.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = {vars.LocalPlayer.Character}
+	local result = vars.Workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+	local target = result and result.Instance
+	if not target then return nil end
+	local model = target:FindFirstAncestorOfClass("Model")
+	if not model then return nil end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return nil end
+	local player = vars.Players:GetPlayerFromCharacter(model)
+	return (player and player ~= vars.LocalPlayer) and player or nil
+end
+
+vars.getPlayerFromMouseTarget = function()
+	local mouse = vars.LocalPlayer:GetMouse()
+	if not mouse then return nil end
+	return vars.getPlayerFromScreenPosition(Vector2.new(mouse.X, mouse.Y))
+end
+
+vars.loadSavedAvatars = function()
+	local previousSignature = vars.ui.selectedAvatar and vars.ui.selectedAvatar.Signature
+	local previousName = vars.ui.selectedAvatar and vars.ui.selectedAvatar.Name
+	table.clear(vars.ui.savedAvatars)
+	if type(readfile) ~= "function" or type(isfile) ~= "function" then
+		vars.Status.Text = "[!] File API unavailable."
+		return false
+	end
+
+	local loaded = 0
+	for _, data in ipairs(vars.readAvatarFiles()) do
+		vars.ui.savedAvatars[#vars.ui.savedAvatars + 1] = data
+		loaded += 1
+	end
+
+	
+	
+	local exists, legacyExists = pcall(isfile, vars.FILE_PATH)
+	if exists and legacyExists then
+		local ok, result = pcall(function() return vars.HttpService:JSONDecode(readfile(vars.FILE_PATH)) end)
+		if ok and type(result) == "table" then
+			for _, data in ipairs(result) do
+				if type(data) == "table" and type(data.Properties) == "table" then
+					local duplicate = false
+					if data.Signature then
+						for _, current in ipairs(vars.ui.savedAvatars) do
+							if current.Signature == data.Signature then duplicate = true break end
+						end
+					end
+					if not duplicate then
+						data.Source = "legacy"
+						data.FileName = data.FileName or "SavedAvatars.json"
+						vars.ui.savedAvatars[#vars.ui.savedAvatars + 1] = data
+						loaded += 1
+					end
+				end
+			end
+		end
+	end
+
+	if previousSignature or previousName then
+		vars.ui.selectedAvatar = nil
+		for _, data in ipairs(vars.ui.savedAvatars) do
+			if (previousSignature and data.Signature == previousSignature) or (not previousSignature and previousName and data.Name == previousName) then
+				vars.ui.selectedAvatar = data
+				break
+			end
+		end
+	end
+	vars.Status.Text = "[File] " .. tostring(loaded) .. " avatar(s) loaded."
+	vars.clearDiagnostics()
+	return true
+end
+
+vars.applyBodyColors = function(character, props)	if not character or type(props) ~= "table" then return end
+	local bodyColors = character:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors")
+	bodyColors.Parent = character
+	local colorProps = {
+		HeadColor = "HeadColor3", TorsoColor = "TorsoColor3", LeftArmColor = "LeftArmColor3",
+		RightArmColor = "RightArmColor3", LeftLegColor = "LeftLegColor3", RightLegColor = "RightLegColor3"
+	}
+	for propKey, colorKey in pairs(colorProps) do
+		local colorData = props[propKey]
+		if type(colorData) == "table" then
+			pcall(function()
+				bodyColors[colorKey] = Color3.fromRGB(
+					colorData.r or colorData.R or 255,
+					colorData.g or colorData.G or 255,
+					colorData.b or colorData.B or 255
+				)
+			end)
+		end
+	end
+end
+
+vars.applyHeadShapeToModel = function(model, props)	if not model or type(props) ~= "table" or props.HeadShape == nil then return end
+	local head = model:FindFirstChild("Head")
+	if not head then return end
+
+	local shapeStr = tostring(props.HeadShape):lower()
+	local specialMesh = head:FindFirstChildOfClass("SpecialMesh")
+
+	if specialMesh then
+		if shapeStr:find("block") then
+			specialMesh.MeshType = Enum.MeshType.Brick
+		elseif shapeStr:find("round") or shapeStr:find("standard") then
+			specialMesh.MeshType = Enum.MeshType.Head
+		end
+	end
+end
+
+vars.applyHeadShapeToDescription = function(description, props)	if not description or type(props) ~= "table" then return false end
+
+	local rawShape = props.HeadShape
+	local shape = tostring(rawShape or "")
+	shape = string.match(shape, "^%s*(.-)%s*$")
+	if shape == "" then return false end
+
+	local headAssetId = vars.parseAssetId(props.Head)
+		or vars.parseAssetId(props.HeadAssetId)
+		or vars.parseAssetId(props.HeadId)
+		or (type(props.BodyParts) == "table" and vars.parseAssetId(props.BodyParts.Head))
+		or (type(props.EquippedAssets) == "table" and vars.parseAssetId(props.EquippedAssets.Head))
+	if not headAssetId then return false end
+
+	local ok = pcall(function()
+		local headDescription = Instance.new("BodyPartDescription")
+		headDescription.BodyPart = Enum.BodyPart.Head
+		headDescription.AssetId = headAssetId
+		headDescription.HeadShape = shape
+		headDescription.Parent = description
+	end)
+
+	return ok
+end
+
+vars.reconstructHumanoidDescription = function(props)	local desc = Instance.new("HumanoidDescription")
+	if type(props) ~= "table" then return desc end
+
+	local headShape = tostring(props.HeadShape or "")
+	headShape = string.match(headShape, "^%s*(.-)%s*$")
+	local hasHeadShape = headShape ~= ""
+	local headShapeApplied = vars.applyHeadShapeToDescription(desc, props)
+
+	local directProps = {
+		"Face", "Shirt", "Pants", "GraphicTShirt", "Head", "Torso",
+		"LeftArm", "RightArm", "LeftLeg", "RightLeg", "WalkAnimation",
+		"MoodAnimation", "ClimbAnimation", "FallAnimation", "RunAnimation",
+		"SwimAnimation", "IdleAnimation", "JumpAnimation"
+	}
+	for _, prop in ipairs(directProps) do
+		local parsedId = vars.parseAssetId(props[prop])
+		if parsedId and not (prop == "Head" and hasHeadShape and headShapeApplied) then
+			pcall(function() desc[prop] = parsedId end)
+		end
+	end
+
+	if not headShapeApplied and (desc.Head == 0 or not desc.Head) then
+		local fallbackHeadId = vars.parseAssetId(props.HeadAssetId) or vars.parseAssetId(props.HeadId)
+			or (type(props.BodyParts) == "table" and vars.parseAssetId(props.BodyParts.Head))
+			or (type(props.EquippedAssets) == "table" and vars.parseAssetId(props.EquippedAssets.Head))
+		if fallbackHeadId then pcall(function() desc.Head = fallbackHeadId end) end
+	end
+
+	if props.StaticFacialAnimation ~= nil then
+		pcall(function() desc.StaticFacialAnimation = props.StaticFacialAnimation == true end)
+	end
+	if type(props.Emotes) == "table" then pcall(function() desc:SetEmotes(props.Emotes) end) end
+	if type(props.EquippedEmotes) == "table" then pcall(function() desc:SetEquippedEmotes(props.EquippedEmotes) end) end
+
+	if type(props.MakeupItems) == "table" then
+		for _, makeup in ipairs(props.MakeupItems) do
+			pcall(function()
+				local assetId = vars.parseAssetId(makeup.AssetId)
+				local makeupType = Enum.MakeupType[tostring(makeup.MakeupType)]
+				if assetId and makeupType then
+					local makeupDescription = Instance.new("MakeupDescription")
+					makeupDescription.AssetId = assetId
+					makeupDescription.Order = tonumber(makeup.Order) or 1
+					makeupDescription.MakeupType = makeupType
+					makeupDescription.Parent = desc
+				end
+			end)
+		end
+	end
+
+	local refinements = props.AccessoryRefinements or {}
+	if props.AllAccessories and type(props.AllAccessories) == "table" then
+		local accessories = {}
+		for _, entry in ipairs(props.AllAccessories) do
+			if type(entry) == "table" and entry.AssetId and entry.AccessoryType then
+				local parsedAssetId = vars.parseAssetId(entry.AssetId)
+				local accessoryType = Enum.AccessoryType[entry.AccessoryType]
+				if parsedAssetId and accessoryType then
+					local accessory = { AssetId = parsedAssetId, AccessoryType = accessoryType }
+					local refData = refinements[tostring(parsedAssetId)] or entry
+					if refData then
+						if refData.Position then accessory.Position = vars.vector3FromSaved(refData.Position, Vector3.zero) end
+						if refData.Rotation then accessory.Rotation = vars.vector3FromSaved(refData.Rotation, Vector3.zero) end
+						if refData.Scale then accessory.Scale = vars.vector3FromSaved(refData.Scale, Vector3.one) end
+					end
+					if entry.IsLayered then
+						accessory.IsLayered = true
+						accessory.Order = tonumber(entry.Order) or 0
+						if entry.Puffiness ~= nil then accessory.Puffiness = tonumber(entry.Puffiness) or 0 end
+					end
+					table.insert(accessories, accessory)
+				end
+			end
+		end
+		pcall(function() desc:SetAccessories(accessories, true) end)
+	else
+		for _, propertyName in ipairs(vars.accessoryPropertyNames) do
+			if props[propertyName] ~= nil then
+				pcall(function() desc[propertyName] = tostring(props[propertyName]) end)
+			end
+		end
+	end
+
+	local colorProps = { "RightArmColor", "TorsoColor", "RightLegColor", "LeftLegColor", "LeftArmColor", "HeadColor" }
+	for _, colorName in ipairs(colorProps) do
+		local colorData = props[colorName]
+		if type(colorData) == "table" then
+			pcall(function()
+				desc[colorName] = Color3.fromRGB(
+					colorData.r or colorData.R or 255,
+					colorData.g or colorData.G or 255,
+					colorData.b or colorData.B or 255
+				)
+			end)
+		end
+	end
+
+	local scaleProps = { "ProportionScale", "DepthScale", "HeightScale", "WidthScale", "BodyTypeScale", "HeadScale" }
+	for _, scaleName in ipairs(scaleProps) do
+		if props[scaleName] ~= nil then pcall(function() desc[scaleName] = tonumber(props[scaleName]) or 1 end) end
+	end
+
+	return desc
+end
+
+vars.applyRigidAccessoryRefinements = function(model, props)	local refinements = props and props.AccessoryRefinements
+	if type(refinements) ~= "table" then return 0 end
+	local matched = 0
+	local used = {}
+	for _, accessory in ipairs(model:GetDescendants()) do
+		if accessory:IsA("Accessory") then
+			local handle = accessory:FindFirstChild("Handle")
+			if handle then
+				local assetId = nil
+				pcall(function() assetId = vars.parseAssetId(accessory:GetAttribute("AssetId")) end)
+				if not assetId then pcall(function() assetId = vars.parseAssetId(handle:GetAttribute("AssetId")) end) end
+				if not assetId then
+					local specialMesh = handle:FindFirstChildOfClass("SpecialMesh")
+					if specialMesh and specialMesh.MeshId then assetId = vars.parseAssetId(specialMesh.MeshId) end
+				end
+				if not assetId and handle:IsA("MeshPart") and handle.MeshId then assetId = vars.parseAssetId(handle.MeshId) end
+
+				local ref = (assetId and refinements[tostring(assetId)]) or refinements[accessory.Name]
+				if ref and type(ref) == "table" then
+					local key = assetId or accessory.Name
+					if not used[key] then
+						local position = vars.vector3FromSaved(ref.Position, Vector3.zero)
+						local rotation = vars.vector3FromSaved(ref.Rotation, Vector3.zero)
+						local scale = vars.vector3FromSaved(ref.Scale, Vector3.one)
+
+						local offsetCF = CFrame.new(position) * CFrame.Angles(
+							math.rad(rotation.X), math.rad(rotation.Y), math.rad(rotation.Z)
+						)
+
+						local attachment = handle:FindFirstChildOfClass("Attachment")
+						if attachment then
+							attachment.CFrame = attachment.CFrame * offsetCF
+						else
+							local weld = handle:FindFirstChildOfClass("Weld") or handle:FindFirstChildOfClass("WeldConstraint") or handle:FindFirstChildOfClass("ManualWeld")
+							if weld and weld:IsA("Weld") then weld.C0 = weld.C0 * offsetCF end
+						end
+
+						if scale ~= Vector3.one then
+							handle.Size = handle.Size * scale
+							local specialMesh = handle:FindFirstChildOfClass("SpecialMesh")
+							if specialMesh then specialMesh.Scale = specialMesh.Scale * scale end
+						end
+						used[key] = true
+						matched = matched + 1
+					end
+				end
+			end
+		end
+	end
+	return matched
+end
+
+vars.getAnimationIdFromFolder = function(container, animName)	if not container then return nil end
+	local target = container:FindFirstChild(animName)
+		or container:FindFirstChild(string.lower(animName))
+		or (animName == "SwimIdle" and (container:FindFirstChild("swimidle") or container:FindFirstChild("SwimIdle")))
+		or (animName == "Swim" and (container:FindFirstChild("swim") or container:FindFirstChild("Swim")))
+	if not target then return nil end
+
+	if target:IsA("Animation") and target.AnimationId ~= "" then return target.AnimationId
+	elseif target:IsA("StringValue") and target.Value ~= "" then return target.Value end
+
+	for _, child in ipairs(target:GetChildren()) do
+		if child:IsA("Animation") and child.AnimationId ~= "" then return child.AnimationId
+		elseif child:IsA("StringValue") and child.Value ~= "" then return child.Value end
+	end
+	return nil
+end
+
+vars.resolveAnimationIds = function(cloneModel, savedProps, isR6)	local defaults = isR6 and vars.R6_DEFAULTS or vars.R15_DEFAULTS
+	local animFolder = cloneModel:FindFirstChild("Animate")
+	local animIds = {}
+	local animKeys = {"Idle", "Walk", "Run", "Jump", "Fall", "Climb", "Swim", "SwimIdle", "Sit"}
+
+	for _, key in ipairs(animKeys) do
+		if key == "Sit" then
+			local cloneSitId = vars.getAnimationIdFromFolder(animFolder, "Sit")
+			animIds[key] = cloneSitId or defaults[key]
+		elseif isR6 then
+			animIds[key] = defaults[key]
+		else
+			local idFromAnimate = vars.getAnimationIdFromFolder(animFolder, key)
+			local propKey = key .. "Animation"
+			local rawPropVal = savedProps and savedProps[propKey]
+			local parsedPropId = vars.parseAssetId(rawPropVal)
+
+			local finalId = (idFromAnimate and idFromAnimate ~= "") and idFromAnimate or nil
+			if not finalId and parsedPropId then finalId = "rbxassetid://" .. tostring(parsedPropId) end
+			if not finalId or finalId == "" then finalId = defaults[key] end
+			animIds[key] = finalId
+		end
+	end
+	return animIds
+end
+
+vars.getAppliedPlayerEmoteData = function(humanoid)	if not humanoid then return {}, {} end
+	local description = nil
+	local ok = pcall(function()
+		description = humanoid:GetAppliedDescription()
+	end)
+	if not ok or not description then return {}, {} end
+
+	local emotes = {}
+	local equipped = {}
+	pcall(function()
+		emotes = vars.cloneEmoteTable(description:GetEmotes())
+	end)
+	pcall(function()
+		local value = description:GetEquippedEmotes()
+		if type(value) == "table" then
+			for _, entry in ipairs(value) do
+				if type(entry) == "table" and type(entry.Name) == "string" and entry.Name ~= "" then
+					equipped[#equipped + 1] = {
+						Slot = tonumber(entry.Slot) or (#equipped + 1),
+						Name = entry.Name
+					}
+				end
+			end
+		end
+	end)
+	pcall(function() description:Destroy() end)
+	return emotes, equipped
+end
+
+vars.mergePlayerEmotesIntoDescription = function(description, playerHumanoid, rigType)	if not description or vars.getEnumRigType(rigType) ~= Enum.HumanoidRigType.R15 then
+		return
+	end
+
+	local playerEmotes, playerEquippedEmotes = vars.getAppliedPlayerEmoteData(playerHumanoid)
+	local merged = {}
+	pcall(function()
+		merged = vars.cloneEmoteTable(description:GetEmotes())
+	end)
+	for name, ids in pairs(playerEmotes) do
+		merged[name] = ids
+	end
+
+	if next(merged) ~= nil then
+		pcall(function() description:SetEmotes(merged) end)
+	end
+
+	if #playerEquippedEmotes > 0 then
+		local validEquipped = {}
+		for _, entry in ipairs(playerEquippedEmotes) do
+			if merged[entry.Name] then
+				validEquipped[#validEquipped + 1] = entry
+			end
+		end
+		if #validEquipped > 0 then
+			pcall(function() description:SetEquippedEmotes(validEquipped) end)
+		end
+	end
+end
+
+vars.bindAnimationSync = function(playerCharacter, cloneModel, savedProps, rigType)	vars.cleanupAnimationSync()
+
+	local playerHumanoid = playerCharacter and playerCharacter:FindFirstChildOfClass("Humanoid")
+	local cloneHumanoid = cloneModel and cloneModel:FindFirstChildOfClass("Humanoid")
+	if not playerHumanoid or not cloneHumanoid then return function() end end
+
+	local playerAnimator = playerHumanoid:FindFirstChildOfClass("Animator")
+	local cloneAnimator = cloneHumanoid:FindFirstChildOfClass("Animator")
+	if not cloneAnimator then
+		cloneAnimator = Instance.new("Animator")
+		cloneAnimator.Parent = cloneHumanoid
+	end
+
+	for _, track in ipairs(cloneAnimator:GetPlayingAnimationTracks()) do
+		pcall(function() track:Stop(0) end)
+	end
+
+	local enumRig = vars.getEnumRigType(rigType)
+	local isR6 = (enumRig == Enum.HumanoidRigType.R6)
+		or (cloneModel:FindFirstChild("Torso") ~= nil and cloneModel:FindFirstChild("UpperTorso") == nil)
+	local defaults = isR6 and vars.R6_DEFAULTS or vars.R15_DEFAULTS
+	local animIds = vars.resolveAnimationIds(cloneModel, savedProps, isR6)
+
+	local playerEmoteByAssetId = {}
+	local playerEmoteByAnimationId = {}
+	local playerEmotePlayNameByCanonical = {}
+	local equippedEmoteNames = {}
+
+	local function normalizeEmoteName(rawName)
+		local value = string.lower(tostring(rawName or ""))
+		value = string.match(value, "^%s*(.-)%s*$") or value
+		value = value:gsub("[^%w]+", "")
+		return value
+	end
+
+	local function rememberEmoteAsset(assetId, emoteName, exactNameForPlayback)
+		local parsed = vars.parseAssetId(assetId)
+		if not parsed then return end
+		local normalized = normalizeEmoteName(emoteName)
+		if normalized == "" then return end
+		playerEmoteByAssetId[tostring(parsed)] = normalized
+		local exactName = exactNameForPlayback or emoteName
+		if type(exactName) == "string" and exactName ~= "" then
+			playerEmotePlayNameByCanonical[normalized] = exactName
+		end
+	end
+
+	local function rememberResolvedAnimation(emoteAnimationId, emoteName, exactNameForPlayback)
+		local parsed = vars.parseAssetId(emoteAnimationId)
+		if not parsed then return end
+		local normalized = normalizeEmoteName(emoteName)
+		if normalized == "" then return end
+		playerEmoteByAnimationId[tostring(parsed)] = normalized
+		local exactName = exactNameForPlayback or emoteName
+		if type(exactName) == "string" and exactName ~= "" then
+			playerEmotePlayNameByCanonical[normalized] = exactName
+		end
+	end
+
+	local function extractAnimationIdFromLoadedEmoteAsset(root)
+		if not root then return nil end
+		if root:IsA("Animation") and root.AnimationId ~= "" then
+			return root.AnimationId
+		end
+		for _, instance in ipairs(root:GetDescendants()) do
+			if instance:IsA("Animation") and instance.AnimationId ~= "" then
+				return instance.AnimationId
+			end
+		end
+		return nil
+	end
+
+	local function resolveEmoteCatalogAssetToAnimationId(catalogAssetId)
+		local parsed = vars.parseAssetId(catalogAssetId)
+		if not parsed then return nil end
+		local key = tostring(parsed)
+		if vars.emoteAssetAnimationCache[key] ~= nil then
+			return vars.emoteAssetAnimationCache[key]
+		end
+
+		local animationId = nil
+
+		pcall(function()
+			if type(game.GetObjects) == "function" then
+				local objects = game:GetObjects("rbxassetid://" .. key)
+				if type(objects) == "table" then
+					for _, root in ipairs(objects) do
+						animationId = extractAnimationIdFromLoadedEmoteAsset(root)
+						if animationId then
+							pcall(function() root:Destroy() end)
+							break
+						end
+					end
+				end
+			end
+		end)
+
+		if not animationId and vars.InsertService then
+			pcall(function()
+				local root = vars.InsertService:LoadAsset(parsed)
+				animationId = extractAnimationIdFromLoadedEmoteAsset(root)
+				if root then root:Destroy() end
+			end)
+		end
+
+		if animationId then
+			vars.emoteAssetAnimationCache[key] = animationId
+		end
+		return animationId
+	end
+
+	local appliedDescription = nil
+	local appliedDescriptionOk = pcall(function()
+		appliedDescription = playerHumanoid:GetAppliedDescription()
+	end)
+	if appliedDescriptionOk and appliedDescription then
+		pcall(function()
+			local equipped = appliedDescription:GetEquippedEmotes()
+			if type(equipped) == "table" then
+				for _, entry in ipairs(equipped) do
+					if type(entry) == "table" and type(entry.Name) == "string" then
+						equippedEmoteNames[normalizeEmoteName(entry.Name)] = entry.Name
+					end
+				end
+			end
+		end)
+
+		pcall(function()
+			local emotes = appliedDescription:GetEmotes()
+			if type(emotes) == "table" then
+				for name, ids in pairs(emotes) do
+					if type(ids) == "table" then
+						local exactName = type(name) == "string" and name or tostring(name)
+						for _, assetId in ipairs(ids) do
+							rememberEmoteAsset(assetId, exactName, exactName)
+							local actualAnimationId = resolveEmoteCatalogAssetToAnimationId(assetId)
+							if actualAnimationId then
+								rememberResolvedAnimation(actualAnimationId, exactName, exactName)
+							end
+						end
+					end
+				end
+			end
+		end)
+		pcall(function() appliedDescription:Destroy() end)
+	end
+
+	for emoteName, assetList in pairs(vars.R6_EMOTE_LIBRARY) do
+		for _, assetId in ipairs(assetList) do
+			rememberEmoteAsset(assetId, emoteName)
+		end
+	end
+
+	local playerAnimate = playerCharacter:FindFirstChild("Animate")
+	local knownEmoteNames = {}
+	for emoteName in pairs(vars.R6_EMOTE_LIBRARY) do
+		knownEmoteNames[normalizeEmoteName(emoteName)] = emoteName
+	end
+	for normalized, exactName in pairs(equippedEmoteNames) do
+		knownEmoteNames[normalized] = exactName
+	end
+
+	local function getNamedEmoteFromHierarchy(animation)
+		if not animation then return nil end
+
+		local function checkName(instance)
+			if not instance then return nil end
+			local normalized = normalizeEmoteName(instance.Name)
+			return knownEmoteNames[normalized]
+		end
+
+		local direct = checkName(animation)
+		if direct then return direct end
+
+		local parent = animation.Parent
+		while parent and parent ~= playerCharacter do
+			local named = checkName(parent)
+			if named then return named end
+			if parent == playerAnimate then break end
+			parent = parent.Parent
+		end
+		return nil
+	end
+
+	local locomotionFolderNames = {
+		idle = true,
+		walk = true,
+		run = true,
+		jump = true,
+		fall = true,
+		climb = true,
+		swim = true,
+		swimidle = true,
+		sit = true,
+		seated = true,
+		tool = true,
+		toolnone = true,
+		toolnoneanim = true,
+		toolslash = true,
+		toollunge = true,
+		slash = true,
+		lunge = true,
+	}
+
+	local function hasLocomotionOrToolAncestor(animation)
+		if not animation then return false end
+		local normalizedName = normalizeEmoteName(animation.Name)
+		if locomotionFolderNames[normalizedName] then return true end
+
+		local parent = animation.Parent
+		while parent and parent ~= playerCharacter do
+			local parentName = normalizeEmoteName(parent.Name)
+			if locomotionFolderNames[parentName] then return true end
+			parent = parent.Parent
+		end
+		return false
+	end
+
+	local function isLikelyR15EmoteTrack(playerTrack)
+		if isR6 or not playerTrack or not playerTrack.Animation then return false end
+		if hasLocomotionOrToolAncestor(playerTrack.Animation) then return false end
+
+		local priority = playerTrack.Priority
+		local isCore = priority == Enum.AnimationPriority.Core
+		local isAction = priority == Enum.AnimationPriority.Action
+			or priority == Enum.AnimationPriority.Action2
+			or priority == Enum.AnimationPriority.Action3
+			or priority == Enum.AnimationPriority.Action4
+		if not isCore and not isAction then return false end
+
+		local animationId = vars.parseAssetId(playerTrack.Animation.AnimationId)
+		if not animationId then return false end
+
+		if next(equippedEmoteNames) ~= nil
+			or next(playerEmoteByAnimationId) ~= nil
+			or next(playerEmoteByAssetId) ~= nil then
+			return true
+		end
+
+		return false
+	end
+
+	if playerAnimate then
+		for _, instance in ipairs(playerAnimate:GetDescendants()) do
+			if instance:IsA("Animation") then
+				local emoteName = getNamedEmoteFromHierarchy(instance)
+				if emoteName then
+					rememberEmoteAsset(instance.AnimationId, emoteName)
+				end
+			end
+		end
+	end
+
+	local function resolvePlayerEmoteName(playerTrack)
+		if not playerTrack or not playerTrack.Animation then return nil, false end
+
+		local assetId = vars.parseAssetId(playerTrack.Animation.AnimationId)
+		if assetId then
+			local assetKey = tostring(assetId)
+
+			local resolvedAnimationMapped = playerEmoteByAnimationId[assetKey]
+			if resolvedAnimationMapped then
+				return resolvedAnimationMapped, true
+			end
+
+			local legacyMapped = vars.PLAYER_LEGACY_EMOTE_IDS[assetKey]
+			if legacyMapped then return legacyMapped, true end
+
+			local mapped = playerEmoteByAssetId[assetKey]
+			if mapped then return mapped, true end
+		end
+
+		local named = getNamedEmoteFromHierarchy(playerTrack.Animation)
+		if named then return normalizeEmoteName(named), true end
+
+		if isLikelyR15EmoteTrack(playerTrack) then
+			return "__direct_r15_emote_track__", false
+		end
+
+	return nil, false
+	end
+
+	local function chooseR6EmoteAnimation(emoteName)
+		local list = vars.R6_EMOTE_LIBRARY[emoteName]
+		if type(list) ~= "table" or #list == 0 then return nil end
+
+		if #list == 1 then return list[1] end
+		local index = (math.floor(os.clock() * 1000) % #list) + 1
+		return list[index]
+	end
+	local function findFreshCloneEmoteTrack(beforeTracks, expectedAssetId)
+		local expectedParsed = vars.parseAssetId(expectedAssetId)
+		local expectedKey = expectedParsed and tostring(expectedParsed) or nil
+		local fallback = nil
+
+		for _, candidate in ipairs(cloneAnimator:GetPlayingAnimationTracks()) do
+			if candidate and candidate.IsPlaying and not beforeTracks[candidate] then
+				local candidateId = candidate.Animation and vars.parseAssetId(candidate.Animation.AnimationId)
+				if expectedKey and candidateId and tostring(candidateId) == expectedKey then
+					return candidate
+				end
+				fallback = fallback or candidate
+			end
+		end
+
+		return fallback
+	end
+
+	local function syncInitialEmotePhase(playerTrack, cloneTrack)
+		if not playerTrack or not cloneTrack then return end
+		if not playerTrack.IsPlaying or not cloneTrack.IsPlaying then return end
+
+		local playerAnimation = playerTrack.Animation
+		local cloneAnimation = cloneTrack.Animation
+		local playerId = playerAnimation and vars.parseAssetId(playerAnimation.AnimationId)
+		local cloneId = cloneAnimation and vars.parseAssetId(cloneAnimation.AnimationId)
+
+		if not playerId or not cloneId or playerId ~= cloneId then return end
+
+		local function applyPhase()
+			if not playerTrack.IsPlaying or not cloneTrack.IsPlaying then return true end
+			if playerTrack.Length <= 0 or cloneTrack.Length <= 0 then return false end
+
+			local playerPhase = math.clamp(playerTrack.TimePosition / playerTrack.Length, 0, 0.999999)
+			local targetPosition = playerPhase * cloneTrack.Length
+			pcall(function()
+				cloneTrack.TimePosition = targetPosition
+			end)
+			return true
+		end
+
+		if applyPhase() then return end
+
+		task.spawn(function()
+			for _ = 1, 4 do
+				vars.RunService.Heartbeat:Wait()
+				if not vars.scriptAlive then return end
+				if applyPhase() then return end
+			end
+		end)
+	end
+
+	local function tryPlayRegisteredR15Emote(emoteName, playerTrack)
+		if isR6 then return nil, nil end
+
+		local playbackName = playerEmotePlayNameByCanonical[emoteName]
+		if not playbackName then return nil, nil end
+
+		local beforeTracks = {}
+		for _, track in ipairs(cloneAnimator:GetPlayingAnimationTracks()) do
+			beforeTracks[track] = true
+		end
+
+		local ok, result = pcall(function()
+			return cloneHumanoid:PlayEmoteAsync(playbackName)
+		end)
+		if not ok or result ~= true then return nil, nil end
+
+		local expectedAssetId = playerTrack
+			and playerTrack.Animation
+			and playerTrack.Animation.AnimationId
+
+		local cloneTrack = nil
+		local deadline = os.clock() + 0.35
+		repeat
+			cloneTrack = findFreshCloneEmoteTrack(beforeTracks, expectedAssetId)
+			if cloneTrack then break end
+			vars.RunService.Heartbeat:Wait()
+		until os.clock() >= deadline
+
+		if not cloneTrack then
+			local expectedParsed = vars.parseAssetId(expectedAssetId)
+			if expectedParsed then
+				pcall(function()
+					cloneTrack = cloneAnimator:GetTrackByAnimationId("rbxassetid://" .. tostring(expectedParsed))
+				end)
+			end
+		end
+
+		if cloneTrack then
+			pcall(function() cloneTrack.Priority = Enum.AnimationPriority.Action end)
+			pcall(function() cloneTrack.Looped = true end)
+			syncInitialEmotePhase(playerTrack, cloneTrack)
+		end
+
+		return cloneTrack
+	end
+
+	local function loadDirectCloneEmote(animationId, emoteName, playerTrack)
+		if not animationId or animationId == "" then return nil, nil end
+
+		local animation = Instance.new("Animation")
+		animation.AnimationId = animationId
+
+		local ok, cloneTrack = pcall(function()
+			return cloneAnimator:LoadAnimation(animation)
+		end)
+		if not ok or not cloneTrack then
+			animation:Destroy()
+			return nil, nil
+		end
+
+		cloneTrack.Priority = Enum.AnimationPriority.Action
+		if isR6 then
+			cloneTrack.Looped = vars.R6_EMOTE_LOOPED[emoteName] == true
+		else
+			cloneTrack.Looped = playerTrack.Looped
+		end
+
+		local playedOk = pcall(function()
+			cloneTrack:Play(0.08, 1, 1)
+		end)
+		if not playedOk then
+			pcall(function() cloneTrack:Stop(0) end)
+			animation:Destroy()
+			return nil, nil
+		end
+
+		syncInitialEmotePhase(playerTrack, cloneTrack)
+		return cloneTrack, animation
+	end
+
+	local catchEmoteTrack
+
+	local function playCloneEmote(playerTrack, emoteName, isDirectR15Track)
+		if not playerTrack or not emoteName then return false end
+
+		vars.stopAllCloneTracks(0.08)
+
+		local cloneTrack = nil
+		local animationObject = nil
+
+		if not isR6 and not isDirectR15Track then
+			cloneTrack = tryPlayRegisteredR15Emote(emoteName, playerTrack)
+		end
+
+		if not cloneTrack then
+			local animationId = nil
+			if isR6 then
+				animationId = chooseR6EmoteAnimation(emoteName)
+			else
+				animationId = playerTrack.Animation.AnimationId
+			end
+
+			cloneTrack, animationObject = loadDirectCloneEmote(animationId, emoteName, playerTrack)
+		end
+
+		if not cloneTrack then
+			return false
+		end
+
+		vars.activeCloneTracks[playerTrack] = cloneTrack
+		vars.activeCloneEmoteAnimations[playerTrack] = animationObject
+		vars.activeEmotePlayerTrack = playerTrack
+
+		local stoppedConnection
+		stoppedConnection = playerTrack.Stopped:Connect(function()
+			task.delay(0.12, function()
+				if not vars.scriptAlive or vars.activeEmotePlayerTrack ~= playerTrack then return end
+				if playerAnimator then
+					for _, replacementTrack in ipairs(playerAnimator:GetPlayingAnimationTracks()) do
+						if replacementTrack and replacementTrack.IsPlaying then
+							local replacementName = resolvePlayerEmoteName(replacementTrack)
+							if replacementName == emoteName then
+								catchEmoteTrack(replacementTrack)
+								return
+							end
+						end
+					end
+				end
+
+				local active = vars.activeCloneTracks[playerTrack]
+				vars.activeCloneTracks[playerTrack] = nil
+				vars.activeCloneStopConnections[playerTrack] = nil
+				local activeAnimation = vars.activeCloneEmoteAnimations[playerTrack]
+				vars.activeCloneEmoteAnimations[playerTrack] = nil
+				if active then pcall(function() active:Stop(0.08) end) end
+				if activeAnimation then pcall(function() activeAnimation:Destroy() end) end
+				vars.disconnectConnection(stoppedConnection)
+				if vars.activeEmotePlayerTrack == playerTrack then vars.activeEmotePlayerTrack = nil end
+			end)
+		end)
+
+		vars.activeCloneStopConnections[playerTrack] = stoppedConnection
+		return true
+	end
+
+	catchEmoteTrack = function(playerTrack)
+		if not playerTrack or not playerTrack.IsPlaying then return false end
+		if vars.activeCloneTracks[playerTrack] then return true end
+		local emoteName, isKnownEmote = resolvePlayerEmoteName(playerTrack)
+		if not emoteName then return false end
+		if next(vars.activeCloneTracks) ~= nil and vars.activeEmotePlayerTrack ~= playerTrack and not isKnownEmote then
+			return false
+		end
+		local directR15 = (emoteName == "__direct_r15_emote_track__")
+		return playCloneEmote(playerTrack, emoteName, directR15)
+	end
+
+	if playerAnimator then
+		for _, track in ipairs(playerAnimator:GetPlayingAnimationTracks()) do
+			task.defer(catchEmoteTrack, track)
+		end
+		vars.animPlayedConnection = playerAnimator.AnimationPlayed:Connect(function(playerTrack)
+			task.defer(catchEmoteTrack, playerTrack)
+		end)
+	end
+
+	local loadedTracks = {}
+	for key, animId in pairs(animIds) do
+		if animId and animId ~= "" then
+			local animObj = Instance.new("Animation")
+			animObj.AnimationId = animId
+			local ok, track = pcall(function() return cloneAnimator:LoadAnimation(animObj) end)
+
+			if (not ok or not track) and isR6 and defaults[key] then
+				local fallbackObj = Instance.new("Animation")
+				fallbackObj.AnimationId = defaults[key]
+				ok, track = pcall(function() return cloneAnimator:LoadAnimation(fallbackObj) end)
+			end
+
+			if ok and track then
+				if key == "Idle" then track.Priority = Enum.AnimationPriority.Idle
+				elseif key == "Walk" or key == "Run" or key == "Climb" or key == "Swim" or key == "SwimIdle" then track.Priority = Enum.AnimationPriority.Movement
+				elseif key == "Jump" or key == "Fall" or key == "Sit" then track.Priority = Enum.AnimationPriority.Action
+				else track.Priority = Enum.AnimationPriority.Core end
+
+				track.Looped = (key ~= "Jump")
+				loadedTracks[key] = track
+			end
+		end
+	end
+
+	local activeKey = nil
+
+	return function()
+		if not vars.scriptAlive or not cloneModel or not cloneModel.Parent then return end
+
+		local playerRoot = playerCharacter:FindFirstChild("HumanoidRootPart") or playerCharacter.PrimaryPart
+		local moveSpeed, verticalVel, totalVel = 0, 0, 0
+		local moveDirectionMagnitude = 0
+
+		if playerRoot then
+			local vel = playerRoot.AssemblyLinearVelocity or playerRoot.Velocity
+			moveSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+			verticalVel = vel.Y
+			totalVel = vel.Magnitude
+		end
+
+		if playerHumanoid then
+			moveDirectionMagnitude = playerHumanoid.MoveDirection.Magnitude
+		end
+
+		local state = playerHumanoid and playerHumanoid:GetState()
+		local isSeated = playerHumanoid and (playerHumanoid.Sit or playerHumanoid.SeatPart ~= nil or state == Enum.HumanoidStateType.Seated) or false
+
+		if not isR6 and vars.activeEmotePlayerTrack then
+			local activePlayerEmoteTrack = vars.activeEmotePlayerTrack
+			local activeCloneEmoteTrack = vars.activeCloneTracks[activePlayerEmoteTrack]
+			if activePlayerEmoteTrack.IsPlaying and activeCloneEmoteTrack and activeCloneEmoteTrack.IsPlaying then
+				pcall(function() activeCloneEmoteTrack.Looped = true end)
+			end
+		end
+
+		local intentionalMovement = moveDirectionMagnitude > 0.05 and moveSpeed > 1.2
+
+		local shouldReleaseEmote = isSeated or intentionalMovement
+			or state == Enum.HumanoidStateType.Jumping
+			or state == Enum.HumanoidStateType.Freefall
+			or state == Enum.HumanoidStateType.Climbing
+			or state == Enum.HumanoidStateType.Swimming
+
+		if shouldReleaseEmote and next(vars.activeCloneTracks) ~= nil then
+			vars.stopAllCloneTracks(0.08)
+		end
+
+		local desiredKey = "Idle"
+		local climbPlaybackSpeed = 0
+
+		if isSeated and isR6 then
+			local sitTrack = loadedTracks.Sit
+			if sitTrack then
+				for key, track in pairs(loadedTracks) do
+					if key ~= "Sit" and track.IsPlaying then
+						pcall(function() track:Stop(0.05) end)
+					end
+				end
+				sitTrack.Priority = Enum.AnimationPriority.Action4
+				sitTrack.Looped = true
+				if not sitTrack.IsPlaying then
+					pcall(function() sitTrack:Play(0.08, 1, 1) end)
+				else
+					pcall(function() sitTrack:AdjustWeight(1, 0.05) end)
+				end
+				activeKey = "Sit"
+				return
+			end
+			desiredKey = "Sit"
+		elseif isSeated then desiredKey = "Sit"
+		elseif state == Enum.HumanoidStateType.Climbing then
+			desiredKey = "Climb"
+			if verticalVel > 0.1 then
+				climbPlaybackSpeed = math.clamp(verticalVel / 8, 0.4, 2.0)
+			elseif verticalVel < -0.1 then
+				climbPlaybackSpeed = -math.clamp(math.abs(verticalVel) / 8, 0.4, 2.0)
+			end
+		elseif state == Enum.HumanoidStateType.Swimming then desiredKey = (totalVel > 0.75) and "Swim" or "SwimIdle"
+		elseif state == Enum.HumanoidStateType.Jumping then desiredKey = "Jump"
+		elseif state == Enum.HumanoidStateType.Freefall then
+			desiredKey = (activeKey == "Jump" and loadedTracks["Jump"] and loadedTracks["Jump"].IsPlaying and verticalVel > 0.1) and "Jump" or "Fall"
+		else
+			if moveSpeed > 1.2 then
+				desiredKey = (moveSpeed > 12 and loadedTracks["Run"]) and "Run" or "Walk"
+			else desiredKey = "Idle" end
+		end
+
+		if not loadedTracks[desiredKey] then
+			if desiredKey == "SwimIdle" then desiredKey = loadedTracks["Swim"] and "Swim" or (loadedTracks["Idle"] and "Idle" or "Walk")
+			elseif desiredKey == "Swim" then desiredKey = loadedTracks["SwimIdle"] and "SwimIdle" or (loadedTracks["Walk"] and "Walk" or "Idle")
+			elseif desiredKey == "Run" then desiredKey = "Walk" end
+			if not loadedTracks[desiredKey] then desiredKey = "Idle" end
+		end
+
+		local activeTrack = activeKey and loadedTracks[activeKey]
+		local desiredTrack = desiredKey and loadedTracks[desiredKey]
+
+		local sameAnimationAsset = activeTrack and desiredTrack
+			and activeTrack.Animation and desiredTrack.Animation
+			and activeTrack.Animation.AnimationId == desiredTrack.Animation.AnimationId
+
+		if activeKey ~= desiredKey and not sameAnimationAsset then
+			if activeTrack then pcall(function() activeTrack:Stop(0.15) end) end
+			activeKey = desiredKey
+			activeTrack = loadedTracks[activeKey]
+			if activeTrack then
+				if activeKey == "Climb" then
+					pcall(function() activeTrack:Play(0.15, 1, 0) end)
+					if activeTrack.Length > 0 then
+						pcall(function()
+							activeTrack.TimePosition = (climbPlaybackSpeed < 0) and math.max(activeTrack.Length - 0.001, 0) or 0
+						end)
+					end
+					pcall(function() activeTrack:AdjustSpeed(climbPlaybackSpeed) end)
+				else
+					pcall(function() activeTrack:Play(0.15) end)
+				end
+			end
+		elseif activeTrack and not activeTrack.IsPlaying then
+			if activeKey == "Climb" then
+				pcall(function() activeTrack:Play(0.15, 1, 0) end)
+				if activeTrack.Length > 0 then
+					pcall(function()
+						activeTrack.TimePosition = (climbPlaybackSpeed < 0) and math.max(activeTrack.Length - 0.001, 0) or 0
+					end)
+				end
+				pcall(function() activeTrack:AdjustSpeed(climbPlaybackSpeed) end)
+			else
+				pcall(function() activeTrack:Play(0.15) end)
+			end
+		end
+
+		if activeKey == "Walk" or activeKey == "Run" then
+			local currentTrack = loadedTracks[activeKey]
+			if currentTrack and currentTrack.IsPlaying then
+				pcall(function() currentTrack:AdjustSpeed(math.clamp(moveSpeed / 14, 0.6, 2.0)) end)
+			end
+		elseif activeKey == "Climb" then
+			local currentTrack = loadedTracks[activeKey]
+			if currentTrack and currentTrack.IsPlaying then
+				pcall(function() currentTrack:AdjustSpeed(climbPlaybackSpeed) end)
+			end
+		elseif activeKey == "Swim" or activeKey == "SwimIdle" then
+			local currentTrack = loadedTracks[activeKey]
+			if currentTrack and currentTrack.IsPlaying then
+				local targetSpeed = isR6 and math.clamp(totalVel / 12, 0.5, 1.8) or math.clamp(totalVel / 10, 0.6, 2.0)
+				if activeKey == "SwimIdle" and totalVel < 0.5 then targetSpeed = 1.0 end
+				pcall(function() currentTrack:AdjustSpeed(targetSpeed) end)
+			end
+		end
+	end
+end
+
+vars.queuePreview = function(card, data)	if not vars.scriptAlive or not card or not data or not card.Parent then return end
+	local state = vars.previewStates[data]
+	if state == "queued" or state == "loading" or state == "ready" then return end
+
+	vars.previewStates[data] = "queued"
+	vars.previewQueue[#vars.previewQueue + 1] = {
+		Card = card,
+		Data = data,
+		Generation = vars.previewQueueGeneration
+	}
+end
+
+vars.preloadAvatarVisualContent = function(model)	if not model then return false end
+	local targets = {}
+	for _, instance in ipairs(model:GetDescendants()) do
+		if instance:IsA("MeshPart")
+			or instance:IsA("SpecialMesh")
+			or instance:IsA("Decal")
+			or instance:IsA("Texture") then
+			targets[#targets + 1] = instance
+		end
+	end
+	if #targets == 0 then return true end
+	return pcall(function() vars.ContentProvider:PreloadAsync(targets) end)
+end
+
+vars.createPreviewViewport = function(parentContainer)	if not parentContainer or not parentContainer.Parent then return nil end
+
+	local oldPreview = parentContainer:FindFirstChild("Preview")
+	if oldPreview then oldPreview:Destroy() end
+
+	local viewport = Instance.new("ViewportFrame")
+	viewport.Name = "Preview"
+	viewport.Size = UDim2.new(1, 0, 1, 0)
+	viewport.BackgroundTransparency = 1
+	viewport.BorderSizePixel = 0
+	viewport.ZIndex = parentContainer.ZIndex + 1
+	viewport.Parent = parentContainer
+
+	local worldModel = Instance.new("WorldModel")
+	worldModel.Parent = viewport
+
+	local previewCamera = Instance.new("Camera")
+	previewCamera.FieldOfView = 30
+	previewCamera.Parent = viewport
+	viewport.CurrentCamera = previewCamera
+
+	return viewport, worldModel, previewCamera
+end
+
+vars.positionPreviewCamera = function(previewCamera, model)	if not previewCamera or not model then return end
+	local head = model:FindFirstChild("Head", true)
+	local root = model:FindFirstChild("HumanoidRootPart", true) or head or model.PrimaryPart
+	if not root then return end
+
+	local cf, size = model:GetBoundingBox()
+	if size.Magnitude <= 0 then return end
+
+	local targetPosition = cf.Position + Vector3.new(0, size.Y * 0.04, 0)
+	local lookVector = head and head.CFrame.LookVector or root.CFrame.LookVector
+	if lookVector.Magnitude == 0 then lookVector = Vector3.new(0, 0, -1) end
+
+	local distance = math.max(math.max(size.Y, size.X, size.Z) * 1.85, 5.5)
+	previewCamera.CFrame = CFrame.lookAt(targetPosition + lookVector.Unit * distance, targetPosition)
+end
+
+vars.buildPreviewTemplate = function(data, cacheKey)	if not data or not data.Properties then return nil end
+
+	local description = vars.reconstructHumanoidDescription(data.Properties)
+	local rigType = vars.getEnumRigType(data.RigType)
+	local ok, model = pcall(function()
+		if type(vars.Players.CreateHumanoidModelFromDescriptionAsync) == "function" then
+			return vars.Players:CreateHumanoidModelFromDescriptionAsync(description, rigType)
+		end
+		return vars.Players:CreateHumanoidModelFromDescription(description, rigType)
+	end)
+	pcall(function() description:Destroy() end)
+
+	if not ok or not model or not model:IsA("Model") then
+		if model and typeof(model) == "Instance" then pcall(function() model:Destroy() end) end
+		return nil
+	end
+
+	model.Parent = nil
+	model:PivotTo(CFrame.new(0, 0, 0))
+	vars.applyBodyColors(model, data.Properties)
+	vars.applyHeadShapeToModel(model, data.Properties)
+
+	if cacheKey then
+		vars.previewModelCache[cacheKey] = model
+		vars.touchPreviewCache(cacheKey)
+	end
+	return model
+end
+
+vars.renderPreview = function(card, data)	if not card or not card.Parent or not data then return false end
+	local previewContainer = card:FindFirstChild("PreviewContainer")
+	if not previewContainer then return false end
+
+	local cacheKey = vars.getPreviewCacheKey(data)
+	local template = cacheKey and vars.previewModelCache[cacheKey]
+	if template and template.Parent ~= nil then
+		vars.previewModelCache[cacheKey] = nil
+		template = nil
+	elseif template then
+		vars.touchPreviewCache(cacheKey)
+	end
+
+	for attempt = 1, 3 do
+		if not vars.scriptAlive or not card.Parent then return false end
+
+		local viewport, worldModel, camera = vars.createPreviewViewport(previewContainer)
+		if not viewport then return false end
+
+		if not template then
+			template = vars.buildPreviewTemplate(data, cacheKey)
+		end
+
+		if template then
+			local model
+			local cloneOk = pcall(function() model = template:Clone() end)
+			if cloneOk and model then
+				model.Parent = worldModel
+				model:PivotTo(CFrame.new(0, 0, 0))
+				task.wait()
+				if model.Parent == worldModel and model:FindFirstChildOfClass("Humanoid") then
+					local cf, size = model:GetBoundingBox()
+			local center = cf.Position + Vector3.new(0, size.Y * 0.03, 0)
+			local distance = math.max(size.X, size.Y, size.Z) * vars.previewCameraDistanceMultiplier
+			camera.FieldOfView = 35
+			camera.CFrame = CFrame.lookAt(center + Vector3.new(0, size.Y * 0.02, distance), center)
+					return true
+				end
+				pcall(function() model:Destroy() end)
+			end
+		end
+
+		pcall(function() viewport:Destroy() end)
+		if attempt < 3 then task.wait(0.12 * attempt) end
+	end
+
+	return false
+end
+
+vars.processPreviewQueue = function()	if vars.previewQueueRunning then return end
+	vars.previewQueueRunning = true
+
+	while vars.scriptAlive and #vars.previewQueue > 0 do
+		local taskData = table.remove(vars.previewQueue, 1)
+		if taskData and taskData.Generation == vars.previewQueueGeneration then
+			local card = taskData.Card
+			local data = taskData.Data
+			if card and card.Parent and data then
+				vars.previewStates[data] = "loading"
+				local ok, rendered = pcall(function()
+					return vars.renderPreview(card, data)
+				end)
+				if ok and rendered then
+					vars.previewStates[data] = "ready"
+				else
+					vars.previewStates[data] = "unavailable"
+				end
+			end
+		end
+		task.wait(0.04)
+	end
+
+	vars.previewQueueRunning = false
+end
+
+vars.getAccessoryCount = function(data)	local props = data and data.Properties
+	if type(props) ~= "table" then return 0 end
+
+	if type(props.AllAccessories) == "table" then
+		local count = 0
+		for _, entry in ipairs(props.AllAccessories) do
+			if type(entry) == "table" and vars.parseAssetId(entry.AssetId) then
+				count += 1
+			end
+		end
+		return count
+	end
+
+	local count = 0
+	for _, propertyName in ipairs(vars.accessoryPropertyNames) do
+		local value = props[propertyName]
+		if value ~= nil and tostring(value) ~= "" and tostring(value) ~= "0" then
+			for _ in tostring(value):gmatch("%d+") do
+				count += 1
+			end
+		end
+	end
+	return count
+end
+
+vars.hoverPreviewToken = vars.hoverPreviewToken or 0
+
+vars.stopHoverPreview = function()	vars.hoverPreviewToken += 1
+	vars.ui.hoverButton = nil
+	if vars.ui.hoverConnection then
+		vars.disconnectConnection(vars.ui.hoverConnection)
+		vars.ui.hoverConnection = nil
+	end
+
+	if vars.ui.hoverModel then
+		pcall(function() vars.ui.hoverModel:Destroy() end)
+		vars.ui.hoverModel = nil
+	end
+
+	vars.ui.hoverViewport = nil
+
+	local popup = vars.HoverPreview
+	if popup then
+		popup.Visible = false
+	end
+end
+
+vars.createHoverPreviewUI = function()
+	local popup = Instance.new("Frame")
+	popup.Name = "AvatarHoverPreview"
+	popup.Size = UDim2.new(0, vars.previewWidth, 0, vars.mainHeight)
+	popup.Position = UDim2.new(0.5, (vars.mainWidth + vars.previewGap + vars.previewWidth) / 2 - vars.previewWidth, 0.5, -vars.mainHeight / 2)
+	popup.BackgroundColor3 = vars.COLORS.Background
+	popup.BorderSizePixel = 0
+	popup.Visible = false
+	popup.ZIndex = 30
+	popup.Parent = vars.UIRoot
+	vars.addCorner(popup, 6)
+	vars.addStroke(popup, vars.COLORS.Border, 1)
+
+	local shadow = Instance.new("Frame")
+	shadow.Name = "Shadow"
+	shadow.Size = UDim2.new(1, 14, 1, 14)
+	shadow.Position = UDim2.new(0, -7, 0, -7)
+	shadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	shadow.BackgroundTransparency = 0.58
+	shadow.BorderSizePixel = 0
+	shadow.ZIndex = 29
+	shadow.Parent = popup
+	vars.addCorner(shadow, 7)
+
+	local title = Instance.new("TextLabel")
+	title.Name = "OutfitName"
+	title.Size = UDim2.new(1, -28, 0, 30)
+	title.Position = UDim2.new(0, 14, 0, 12)
+	title.BackgroundTransparency = 1
+	title.Text = "3D PREVIEW"
+	title.TextColor3 = vars.COLORS.Muted
+	title.TextSize = 12
+	title.FontFace = vars.uiFont(vars.UI_WEIGHT)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	title.ZIndex = 32
+	title.Parent = popup
+
+	local viewportHolder = Instance.new("Frame")
+	viewportHolder.Name = "ViewportHolder"
+	viewportHolder.Size = UDim2.new(1, -28, 1, -108)
+	viewportHolder.Position = UDim2.new(0, 14, 0, 48)
+	viewportHolder.BackgroundColor3 = Color3.fromRGB(7, 10, 16)
+	viewportHolder.BorderSizePixel = 0
+	viewportHolder.ClipsDescendants = true
+	viewportHolder.ZIndex = 31
+	viewportHolder.Parent = popup
+	vars.addCorner(viewportHolder, 5)
+	vars.addStroke(viewportHolder, Color3.fromRGB(25, 38, 58), 1)
+
+	local info = Instance.new("TextLabel")
+	info.Name = "Info"
+	info.Size = UDim2.new(1, -28, 0, 20)
+	info.Position = UDim2.new(0, 14, 1, -55)
+	info.BackgroundTransparency = 1
+	info.Text = "R15  •  0 accessories"
+	info.TextColor3 = vars.COLORS.Muted
+	info.TextSize = 11
+	info.FontFace = vars.uiFont(Enum.FontWeight.Medium)
+	info.TextXAlignment = Enum.TextXAlignment.Left
+	info.ZIndex = 32
+	info.Parent = popup
+
+	local previewStatus = Instance.new("TextLabel")
+	previewStatus.Name = "PreviewStatus"
+	previewStatus.Size = UDim2.new(1, -24, 1, -24)
+	previewStatus.Position = UDim2.new(0, 12, 0, 12)
+	previewStatus.BackgroundTransparency = 1
+	previewStatus.Text = ""
+	previewStatus.TextColor3 = vars.COLORS.Muted
+	previewStatus.TextSize = 12
+	previewStatus.FontFace = vars.uiFont(Enum.FontWeight.Medium)
+	previewStatus.TextWrapped = true
+	previewStatus.TextXAlignment = Enum.TextXAlignment.Center
+	previewStatus.TextYAlignment = Enum.TextYAlignment.Center
+	previewStatus.Visible = false
+	previewStatus.ZIndex = 34
+	previewStatus.Parent = viewportHolder
+
+	local bottomName = Instance.new("TextLabel")
+	bottomName.Name = "BottomOutfitName"
+	bottomName.Size = UDim2.new(1, -28, 0, 25)
+	bottomName.Position = UDim2.new(0, 14, 1, -34)
+	bottomName.BackgroundTransparency = 1
+	bottomName.Text = "Outfit"
+	bottomName.TextColor3 = vars.COLORS.Text
+	bottomName.TextSize = 13
+	bottomName.FontFace = vars.uiFont(vars.UI_WEIGHT)
+	bottomName.TextXAlignment = Enum.TextXAlignment.Left
+	bottomName.TextTruncate = Enum.TextTruncate.AtEnd
+	bottomName.ZIndex = 32
+	bottomName.Parent = popup
+
+	return popup
+end
+vars.HoverPreview = vars.createHoverPreviewUI()
+
+vars.updateHoverPreviewPosition = function()
+	local popup = vars.HoverPreview
+	if not popup or not vars.Main then return end
+
+	popup.Position = UDim2.new(
+		vars.Main.Position.X.Scale,
+		vars.Main.Position.X.Offset + vars.mainWidth + vars.previewGap,
+		vars.Main.Position.Y.Scale,
+		vars.Main.Position.Y.Offset
+	)
+end
+
+vars.showHoverPreview = function(data)
+	if not vars.scriptAlive or not data then return end
+
+	vars.stopHoverPreview()
+	local token = vars.hoverPreviewToken
+
+	local popup = vars.HoverPreview
+	vars.updateHoverPreviewPosition()
+	local title = popup:FindFirstChild("OutfitName")
+	local bottomName = popup:FindFirstChild("BottomOutfitName")
+	local info = popup:FindFirstChild("Info")
+	local holder = popup:FindFirstChild("ViewportHolder")
+	local status = holder and holder:FindFirstChild("PreviewStatus")
+	if not title or not bottomName or not info or not holder or not status then return end
+
+	local outfitName = tostring(data.DisplayName or data.Name or "Unnamed Outfit")
+	title.Text = "3D PREVIEW"
+	bottomName.Text = outfitName
+	info.Text = string.upper(tostring(data.RigType or "Unknown"))
+		.. "  •  " .. tostring(vars.getAccessoryCount(data)) .. " accessories"
+
+	
+	
+	popup.Visible = true
+	status.Text = "Loading preview..."
+	status.Visible = true
+
+	local viewport, worldModel, camera = vars.createPreviewViewport(holder)
+	if not viewport then
+		status.Text = "Preview error:\nCould not create the viewport."
+		status.Visible = true
+		return
+	end
+
+	task.spawn(function()
+		local ok, err = xpcall(function()
+			if not vars.scriptAlive or token ~= vars.hoverPreviewToken or not popup.Visible then return end
+
+			local cacheKey = vars.getPreviewCacheKey(data)
+			local template = cacheKey and vars.previewModelCache[cacheKey]
+
+			if template and template.Parent ~= nil then
+				vars.previewModelCache[cacheKey] = nil
+				template = nil
+			elseif template then
+				vars.touchPreviewCache(cacheKey)
+			end
+
+			if not template then
+				template = vars.buildPreviewTemplate(data, cacheKey)
+			end
+
+			if not template then
+				error("buildPreviewTemplate returned no model")
+			end
+
+			if not vars.scriptAlive or token ~= vars.hoverPreviewToken or not popup.Visible then return end
+
+			local cloneOk, model = pcall(function()
+				return template:Clone()
+			end)
+			if not cloneOk or not model then
+				error("failed to clone the preview model: " .. tostring(model))
+			end
+
+			model.Parent = worldModel
+			model:PivotTo(CFrame.new(0, 0, 0))
+			vars.ui.hoverModel = model
+			vars.ui.hoverViewport = viewport
+
+			local cameraOk, cameraErr = pcall(function()
+				vars.positionPreviewCamera(camera, model)
+				camera.FieldOfView = 35
+			end)
+			if not cameraOk then
+				pcall(function() model:Destroy() end)
+				error("camera setup failed: " .. tostring(cameraErr))
+			end
+
+			if not vars.scriptAlive or token ~= vars.hoverPreviewToken or not popup.Visible then
+				pcall(function() model:Destroy() end)
+				return
+			end
+
+			status.Text = ""
+			status.Visible = false
+
+			local angle = 0
+			vars.ui.hoverConnection = vars.RunService.RenderStepped:Connect(function(dt)
+				if not vars.scriptAlive or token ~= vars.hoverPreviewToken or not popup.Visible or not model.Parent then
+					vars.stopHoverPreview()
+					return
+				end
+
+				vars.updateHoverPreviewPosition()
+				angle += dt * math.rad(75)
+				pcall(function()
+					model:PivotTo(CFrame.Angles(0, angle, 0))
+				end)
+			end)
+		end, debug.traceback)
+
+		if not ok and vars.scriptAlive and token == vars.hoverPreviewToken and popup.Visible then
+			pcall(function()
+				if vars.ui.hoverModel then
+					vars.ui.hoverModel:Destroy()
+					vars.ui.hoverModel = nil
+				end
+			end)
+			vars.ui.hoverViewport = nil
+			status.Text = "Preview error:\n" .. tostring(err)
+			status.Visible = true
+		end
+	end)
+end
+
+vars.clearAvatarCards = function()	vars.previewQueueGeneration += 1
+	table.clear(vars.previewQueue)
+	table.clear(vars.previewStates)
+	table.clear(vars.ui.avatarRows)
+	vars.clearPreviewModelCache()
+	vars.stopHoverPreview()
+
+	for _, child in ipairs(vars.List:GetChildren()) do
+		if child:IsA("Frame") and child.Name == "AvatarRow" then
+			child:Destroy()
+		end
+	end
+end
+
+vars.updateRowVisuals = function(selectedData)	for data, row in pairs(vars.ui.avatarRows) do
+		if row and row.Parent then
+			local button = row:FindFirstChild("AvatarName")
+			local selected = data == selectedData
+
+			if button then
+				button.BackgroundColor3 = vars.COLORS.Surface2
+				button.Text = tostring(data.DisplayName or data.Name or "Unnamed Avatar")
+				local marker = button:FindFirstChild("SelectionMarker")
+				if marker then marker.Visible = selected end
+			end
+		end
+	end
+end
+
+vars.deleteAvatar = function(data)
+	if not data then return end
+	if data.Source == "legacy" then
+		if type(writefile) ~= "function" then
+			vars.showDiagnostics("Cannot delete avatar.", "The executor does not provide writefile().")
+			return
+		end
+		local newList = {}
+		local removed = false
+		for _, entry in ipairs(vars.ui.savedAvatars) do
+			if entry == data then
+				removed = true
+			else
+				newList[#newList + 1] = entry
+			end
+		end
+		if not removed then return end
+		local ok, err = pcall(function()
+			local legacyOnly = {}
+			for _, entry in ipairs(newList) do
+				if entry.Source == "legacy" then
+					local copy = {}
+					for key, value in pairs(entry) do
+						if key ~= "Source" and key ~= "FilePath" and not (key == "FileName" and value == "SavedAvatars.json") then
+							copy[key] = value
+						end
+					end
+					legacyOnly[#legacyOnly + 1] = copy
+				end
+			end
+			writefile(vars.FILE_PATH, vars.HttpService:JSONEncode(legacyOnly))
+		end)
+		if not ok then
+			vars.showDiagnostics("Failed to delete avatar.", tostring(err))
+			return
+		end
+		vars.ui.savedAvatars = newList
+		if vars.ui.selectedAvatar == data then vars.ui.selectedAvatar = nil end
+		vars.Status.Text = "[OK] Deleted legacy avatar: " .. tostring(data.DisplayName or data.Name or "avatar")
+		vars.StatusDot.BackgroundColor3 = vars.COLORS.Success
+		vars.clearDiagnostics()
+		vars.populateAvatarList()
+		return
+	end
+	local path = data.FilePath
+	if not path and data.FileName then path = vars.AVATARS_FOLDER .. "/" .. tostring(data.FileName) end
+	if not path or type(delfile) ~= "function" then
+		vars.showDiagnostics("Cannot delete avatar.", "The executor does not provide delfile().")
+		return
+	end
+	local ok, err = pcall(function() delfile(path) end)
+	if not ok then vars.showDiagnostics("Failed to delete avatar.", tostring(err)) return end
+	for index = #vars.ui.savedAvatars, 1, -1 do
+		if vars.ui.savedAvatars[index] == data then table.remove(vars.ui.savedAvatars, index) break end
+	end
+	if vars.ui.selectedAvatar == data then vars.ui.selectedAvatar = nil end
+	vars.Status.Text = "[OK] Deleted: " .. tostring(data.DisplayName or data.Name or "avatar")
+	vars.StatusDot.BackgroundColor3 = vars.COLORS.Success
+	vars.clearDiagnostics()
+	vars.populateAvatarList()
+end
+
+vars.showRenameDialog = function(data)
+	if not data then return end
+	vars.RenameTarget = data
+	vars.RenameInput.Text = tostring(data.DisplayName or data.Name or "")
+	vars.RenameOverlay.Visible = true
+	task.defer(function()
+		vars.RenameInput:CaptureFocus()
+		vars.RenameInput.CursorPosition = #vars.RenameInput.Text + 1
+	end)
+end
+
+vars.createAvatarCard = function(data, index)
+	local Row = Instance.new("Frame")
+	Row.Name = "AvatarRow"
+	Row.Size = UDim2.new(1, -2, 0, 44)
+	Row.BackgroundColor3 = vars.COLORS.Surface
+	Row.BorderSizePixel = 0
+	Row.LayoutOrder = index
+	Row.Parent = vars.List
+	vars.addCorner(Row, 5)
+	vars.addStroke(Row, vars.COLORS.Border, 1)
+
+	local AvatarName = Instance.new("TextButton")
+	AvatarName.Name = "AvatarName"
+	AvatarName.Size = UDim2.new(1, -123, 1, -8)
+	AvatarName.Position = UDim2.new(0, 5, 0, 4)
+	AvatarName.BackgroundColor3 = vars.COLORS.Surface2
+	AvatarName.BorderSizePixel = 0
+	AvatarName.Text = tostring(data.DisplayName or data.Name or "Unnamed Avatar")
+	AvatarName.TextColor3 = vars.COLORS.Text
+	AvatarName.TextSize = 13
+	AvatarName.TextScaled = true
+	AvatarName.FontFace = vars.uiFont(vars.UI_WEIGHT)
+	AvatarName.TextXAlignment = Enum.TextXAlignment.Left
+	AvatarName.TextTruncate = Enum.TextTruncate.AtEnd
+	AvatarName.AutoButtonColor = false
+	AvatarName.Parent = Row
+	vars.addPadding(AvatarName, 4)
+	vars.addCorner(AvatarName, 5)
+	vars.addStroke(AvatarName, vars.COLORS.Border, 1)
+
+	local nameConstraint = Instance.new("UITextSizeConstraint")
+	nameConstraint.MaxTextSize = 16
+	nameConstraint.MinTextSize = 12
+	nameConstraint.Parent = AvatarName
+
+	local selectionMarker = Instance.new("Frame")
+	selectionMarker.Name = "SelectionMarker"
+	selectionMarker.Size = UDim2.new(0, 42, 1, 0)
+	selectionMarker.Position = UDim2.new(1, -42, 0, 0)
+	selectionMarker.BackgroundColor3 = vars.COLORS.Accent
+	selectionMarker.BackgroundTransparency = 0.15
+	selectionMarker.BorderSizePixel = 0
+	selectionMarker.Visible = vars.ui.selectedAvatar == data
+	selectionMarker.ZIndex = AvatarName.ZIndex + 1
+	selectionMarker.Active = false
+	selectionMarker.Parent = AvatarName
+	vars.addGradient(selectionMarker, Color3.fromRGB(80,80,80), 0).Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+
+	local Rename = Instance.new("TextButton")
+	Rename.Name = "Rename"
+	Rename.Size = UDim2.fromOffset(32, 28)
+	Rename.Position = UDim2.new(1, -112, 0.5, -14)
+	Rename.BackgroundColor3 = vars.COLORS.Surface3
+	Rename.BorderSizePixel = 0
+	Rename.Text = ""
+	Rename.AutoButtonColor = false
+	Rename.Parent = Row
+	vars.addCorner(Rename, 5)
+	vars.addStroke(Rename, vars.COLORS.Border, 1)
+	local renameIcon = vars.createBuilderIcon(Rename, "Icon", vars.BUILDER_ICONS.Rename, 15, vars.COLORS.Muted)
+	renameIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	renameIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
+
+	local Hover3D = Instance.new("TextButton")
+	Hover3D.Name = "Hover3D"
+	Hover3D.Size = UDim2.fromOffset(32, 28)
+	Hover3D.Position = UDim2.new(1, -76, 0.5, -14)
+	Hover3D.BackgroundColor3 = vars.COLORS.Surface3
+	Hover3D.Text = ""
+	Hover3D.AutoButtonColor = false
+	Hover3D.Parent = Row
+	vars.addCorner(Hover3D, 5)
+	vars.addStroke(Hover3D, vars.COLORS.Border, 1)
+	local previewIcon = vars.createBuilderIcon(Hover3D, "Icon", vars.BUILDER_ICONS.Preview3D, 15, vars.COLORS.Muted)
+	previewIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	previewIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
+
+	local DeleteButton = Instance.new("TextButton")
+	DeleteButton.Name = "Delete"
+	DeleteButton.Size = UDim2.fromOffset(32, 28)
+	DeleteButton.Position = UDim2.new(1, -40, 0.5, -14)
+	DeleteButton.BackgroundColor3 = Color3.fromRGB(34, 22, 29)
+	DeleteButton.BorderSizePixel = 0
+	DeleteButton.Text = ""
+	DeleteButton.AutoButtonColor = false
+	DeleteButton.Parent = Row
+	vars.addCorner(DeleteButton, 5)
+	vars.addStroke(DeleteButton, Color3.fromRGB(78, 42, 52), 1)
+	local deleteIcon = vars.createBuilderIcon(DeleteButton, "Icon", vars.BUILDER_ICONS.Delete, 15, Color3.fromRGB(220, 100, 120))
+	deleteIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	deleteIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
+
+	vars.wire(AvatarName.MouseEnter, function()
+		vars.TweenService:Create(AvatarName, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(30, 30, 32)}):Play()
+	end)
+	vars.wire(AvatarName.MouseLeave, function()
+		vars.TweenService:Create(AvatarName, TweenInfo.new(0.12), {BackgroundColor3 = vars.COLORS.Surface2}):Play()
+	end)
+	vars.wire(AvatarName.Activated, function()
+		if vars.ui.selectedAvatar == data and (vars.tryOnActive or vars.localTryOnModel or vars.localTryOnBuilding) then
+			
+			vars.tryOnActive = false
+			vars.stopLocalTryOn(false)
+			vars.ui.selectedAvatar = nil
+			vars.updateRowVisuals(nil)
+			vars.Status.Text = "Local try-on cleared."
+			vars.clearDiagnostics()
+			return
+		end
+
+		if vars.ui.selectedAvatar ~= data and (vars.tryOnActive or vars.localTryOnModel or vars.localTryOnBuilding) then
+			vars.tryOnActive = false
+			vars.stopLocalTryOn(false)
+		end
+
+		vars.ui.selectedAvatar = data
+		vars.updateRowVisuals(data)
+		vars.Status.Text = "[...] Wearing: " .. tostring(data.DisplayName or data.Name or "avatar")
+		vars.StatusDot.BackgroundColor3 = vars.COLORS.Accent
+		vars.clearDiagnostics()
+		task.defer(function()
+			if vars.scriptAlive and vars.ui.selectedAvatar == data then vars.tryOnSelectedAvatarLocally() end
+		end)
+	end)
+
+	vars.wire(Rename.MouseEnter, function()
+		vars.TweenService:Create(Rename, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(45, 45, 48)}):Play()
+		vars.TweenService:Create(renameIcon, TweenInfo.new(0.12), {TextColor3 = vars.COLORS.Text}):Play()
+	end)
+	vars.wire(Rename.MouseLeave, function()
+		vars.TweenService:Create(Rename, TweenInfo.new(0.12), {BackgroundColor3 = vars.COLORS.Surface3}):Play()
+		vars.TweenService:Create(renameIcon, TweenInfo.new(0.12), {TextColor3 = vars.COLORS.Muted}):Play()
+	end)
+	vars.wire(Rename.Activated, function() vars.showRenameDialog(data) end)
+
+	vars.wire(Hover3D.MouseEnter, function()
+		vars.ui.hoverButton = Hover3D
+		vars.TweenService:Create(Hover3D, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(45, 45, 48)}):Play()
+		vars.TweenService:Create(previewIcon, TweenInfo.new(0.12), {TextColor3 = vars.COLORS.Text}):Play()
+		vars.showHoverPreview(data)
+	end)
+	vars.wire(Hover3D.MouseLeave, function()
+		if vars.ui.hoverButton == Hover3D then vars.ui.hoverButton = nil end
+		vars.TweenService:Create(Hover3D, TweenInfo.new(0.12), {BackgroundColor3 = vars.COLORS.Surface3}):Play()
+		vars.TweenService:Create(previewIcon, TweenInfo.new(0.12), {TextColor3 = vars.COLORS.Muted}):Play()
+		vars.stopHoverPreview()
+	end)
+	vars.wire(Hover3D.InputEnded, function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			vars.stopHoverPreview()
+		end
+	end)
+
+	vars.wire(DeleteButton.MouseEnter, function()
+		vars.TweenService:Create(DeleteButton, TweenInfo.new(0.12), {BackgroundColor3 = vars.COLORS.Danger}):Play()
+		vars.TweenService:Create(deleteIcon, TweenInfo.new(0.12), {TextColor3 = vars.COLORS.Text}):Play()
+	end)
+	vars.wire(DeleteButton.MouseLeave, function()
+		vars.TweenService:Create(DeleteButton, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(34, 22, 29)}):Play()
+		vars.TweenService:Create(deleteIcon, TweenInfo.new(0.12), {TextColor3 = Color3.fromRGB(220, 100, 120)}):Play()
+	end)
+	vars.wire(DeleteButton.Activated, function()
+		vars.showConfirmation('Delete "' .. tostring(data.DisplayName or data.Name or "this avatar") .. '" from your saved avatars?', function() vars.deleteAvatar(data) end)
+	end)
+
+	vars.ui.avatarRows[data] = Row
+end
+vars.filterAvatarCards = function(query)	query = string.lower(string.match(tostring(query or ""), "^%s*(.-)%s*$"))
+	local shown = 0
+
+	for _, data in ipairs(vars.ui.savedAvatars) do
+		local matches = query == ""
+			or string.lower(tostring(data.DisplayName or "")):find(query, 1, true)
+			or string.lower(tostring(data.Name or "")):find(query, 1, true)
+			or string.lower(tostring(data.FileName or "")):find(query, 1, true)
+			or string.lower(tostring(data.UserId or "")):find(query, 1, true)
+			or string.lower(tostring(data.RigType or "")):find(query, 1, true)
+
+		local row = vars.ui.avatarRows[data]
+		if row and row.Parent then
+			row.Visible = matches
+			if matches then shown += 1 end
+		end
+	end
+
+	vars.Status.Text = "[File] " .. tostring(shown) .. "/" .. tostring(#vars.ui.savedAvatars) .. " avatar(s) shown"
+end
+
+vars.populateAvatarList = function()	vars.clearAvatarCards()
+	for index, data in ipairs(vars.ui.savedAvatars) do
+		vars.createAvatarCard(data, index)
+	end
+	vars.filterAvatarCards(vars.SearchBox.Text)
+end
+
+vars.restoreLocalCharacter = function()	for part, oldTransparency in pairs(vars.hiddenCharacterParts) do
+		pcall(function()
+			if part and part.Parent then part.LocalTransparencyModifier = oldTransparency end
+		end)
+	end
+	table.clear(vars.hiddenCharacterParts)
+
+	for decal, oldTransparency in pairs(vars.hiddenCharacterDecals) do
+		pcall(function()
+			if decal and decal.Parent then decal.Transparency = oldTransparency end
+		end)
+	end
+	table.clear(vars.hiddenCharacterDecals)
+end
+
+vars.destroyOrphanedLocalTryOnModels = function(exceptModel)	for _, instance in ipairs(vars.Workspace:GetDescendants()) do
+		if instance:IsA("Model") and instance.Name == "LocalWearer_LocalTryOn" and instance ~= exceptModel then
+			pcall(function() instance:Destroy() end)
+		end
+	end
+end
+
+vars.capturePlaceholderR6Backup = function(character)
+	if not character or not character.Parent then return nil end
+	local backup = {Character = character, Items = {}, PartAppearance = {}, HeadVisuals = {}}
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Accessory") or child:IsA("Shirt") or child:IsA("Pants")
+			or child:IsA("ShirtGraphic") or child:IsA("BodyColors") or child:IsA("CharacterMesh") then
+			local ok, clone = pcall(function() return child:Clone() end)
+			if ok and clone then backup.Items[#backup.Items + 1] = clone end
+		end
+	end
+	for _, name in ipairs({"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg"}) do
+		local part = character:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			backup.PartAppearance[name] = {Color = part.Color, Material = part.Material}
+		end
+	end
+	local head = character:FindFirstChild("Head")
+	if head then
+		for _, child in ipairs(head:GetChildren()) do
+			if child:IsA("SpecialMesh") or child:IsA("Mesh") or child:IsA("Decal") then
+				local ok, clone = pcall(function() return child:Clone() end)
+				if ok and clone then backup.HeadVisuals[#backup.HeadVisuals + 1] = clone end
+			end
+		end
+	end
+	return backup
+end
+
+vars.clearPlaceholderR6Appearance = function(character)
+	if not character then return end
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Accessory") or child:IsA("Shirt") or child:IsA("Pants")
+			or child:IsA("ShirtGraphic") or child:IsA("BodyColors") or child:IsA("CharacterMesh") then
+			pcall(function() child:Destroy() end)
+		end
+	end
+	local head = character:FindFirstChild("Head")
+	if head then
+		for _, child in ipairs(head:GetChildren()) do
+			if child:IsA("SpecialMesh") or child:IsA("Mesh") or child:IsA("Decal") then
+				pcall(function() child:Destroy() end)
+			end
+		end
+	end
+end
+
+vars.restorePlaceholderR6 = function()
+	local backup = vars.placeholderR6Backup
+	vars.placeholderR6Backup = nil
+	vars.placeholderR6Active = false
+	vars.placeholderR6Building = false
+	if not backup then return end
+	local character = backup.Character
+	if not character or not character.Parent then
+		for _, item in ipairs(backup.Items or {}) do pcall(function() item:Destroy() end) end
+		for _, item in ipairs(backup.HeadVisuals or {}) do pcall(function() item:Destroy() end) end
+		return
+	end
+	vars.clearPlaceholderR6Appearance(character)
+	for name, appearance in pairs(backup.PartAppearance or {}) do
+		local part = character:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			pcall(function() part.Color = appearance.Color end)
+			pcall(function() part.Material = appearance.Material end)
+		end
+	end
+	local head = character:FindFirstChild("Head")
+	if head then
+		for _, item in ipairs(backup.HeadVisuals or {}) do pcall(function() item.Parent = head end) end
+	end
+	for _, item in ipairs(backup.Items or {}) do pcall(function() item.Parent = character end) end
+end
+
+vars.applyPlaceholderR6 = function(selectedData)
+	if vars.placeholderR6Building then return false, "Already applying placeholder mode." end
+	
+	if vars.placeholderR6Active or vars.placeholderR6Backup then
+		vars.restorePlaceholderR6()
+	end
+	local character = vars.LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not character.Parent or not humanoid then return false, "Your character is not available." end
+	if humanoid.RigType ~= Enum.HumanoidRigType.R6 then
+		return false, "R15 uses the normal local try-on path."
+	end
+	if not selectedData or not selectedData.Properties then return false, "The selected avatar has no saved properties." end
+
+	vars.placeholderR6Building = true
+	vars.placeholderR6Backup = vars.capturePlaceholderR6Backup(character)
+	if not vars.placeholderR6Backup then
+		vars.placeholderR6Building = false
+		return false, "Could not back up your current R6 appearance."
+	end
+
+	local description = vars.reconstructHumanoidDescription(selectedData.Properties)
+	local okCreate, modelOrError = pcall(function()
+		return vars.Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R6)
+	end)
+	pcall(function() description:Destroy() end)
+	if not okCreate or not modelOrError or not modelOrError:IsA("Model") then
+		vars.restorePlaceholderR6()
+		return false, tostring(modelOrError)
+	end
+
+	local model = modelOrError
+	local ok, err = xpcall(function()
+		vars.clearPlaceholderR6Appearance(character)
+		local bp = {
+			Head = character:FindFirstChild("Head"), Torso = character:FindFirstChild("Torso"),
+			["Left Arm"] = character:FindFirstChild("Left Arm"), ["Right Arm"] = character:FindFirstChild("Right Arm"),
+			["Left Leg"] = character:FindFirstChild("Left Leg"), ["Right Leg"] = character:FindFirstChild("Right Leg"),
+		}
+		for _, child in ipairs(model:GetChildren()) do
+			if child:IsA("Accessory") then
+				local a = child:Clone()
+				local handle = a:FindFirstChild("Handle")
+				if handle then
+					handle.Anchored = false
+					handle.CanCollide = false
+					handle.CanTouch = false
+					handle.CanQuery = false
+					handle.Massless = true
+					local at = handle:FindFirstChildWhichIsA("Attachment")
+					local targetAttachment = at and character:FindFirstChild(at.Name, true)
+					local part = targetAttachment and targetAttachment.Parent:IsA("BasePart") and targetAttachment.Parent or bp.Head or bp.Torso
+					if targetAttachment and targetAttachment.Parent:IsA("BasePart") then
+						handle.CFrame = targetAttachment.WorldCFrame * at.CFrame:Inverse()
+					elseif at and part then
+						handle.CFrame = part.CFrame * CFrame.new(at.Position)
+					elseif part then
+						handle.CFrame = part.CFrame
+					end
+					if part then
+						local weld = Instance.new("WeldConstraint")
+						weld.Part0 = handle; weld.Part1 = part; weld.Parent = handle
+					end
+					for _, q in ipairs(a:GetDescendants()) do
+						if q:IsA("BasePart") and q ~= handle then
+							q.CanCollide = false; q.CanTouch = false; q.CanQuery = false; q.Massless = true
+							if part then
+								local weld = Instance.new("WeldConstraint")
+								weld.Part0 = q; weld.Part1 = handle; weld.Parent = q
+							end
+						end
+					end
+					a.Parent = character
+				else a:Destroy() end
+			elseif child:IsA("Shirt") or child:IsA("Pants") or child:IsA("ShirtGraphic") or child:IsA("BodyColors") or child:IsA("CharacterMesh") then
+				child:Clone().Parent = character
+			end
+		end
+		for _, name in ipairs({"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg"}) do
+			local sourcePart, targetPart = model:FindFirstChild(name), character:FindFirstChild(name)
+			if sourcePart and targetPart and sourcePart:IsA("BasePart") and targetPart:IsA("BasePart") then
+				targetPart.Color = sourcePart.Color
+				targetPart.Material = sourcePart.Material
+			end
+		end
+		local sourceHead, targetHead = model:FindFirstChild("Head"), character:FindFirstChild("Head")
+		if sourceHead and targetHead then
+			for _, child in ipairs(sourceHead:GetChildren()) do
+				if child:IsA("SpecialMesh") or child:IsA("Mesh") or child:IsA("Decal") then
+					child:Clone().Parent = targetHead
+				end
+			end
+		end
+	end, debug.traceback)
+	pcall(function() model:Destroy() end)
+	if not ok then
+		vars.restorePlaceholderR6()
+		return false, tostring(err)
+	end
+	vars.placeholderR6Building = false
+	vars.placeholderR6Active = true
+	return true
+end
+
+vars.stopLocalTryOn = function(preserveActiveState)	vars.localTryOnBuildId = vars.localTryOnBuildId + 1
+	if vars.placeholderR6Active or vars.placeholderR6Backup then vars.restorePlaceholderR6() end
+	vars.localTryOnBuilding = false
+	vars.localTryOnMissingRecoveryPending = false
+	if not preserveActiveState then vars.tryOnActive = false end
+
+	vars.cleanupAnimationSync()
+	vars.disconnectLocalTryOnConnections()
+
+	if vars.localTryOnModel then
+		pcall(function() vars.localTryOnModel:Destroy() end)
+		vars.localTryOnModel = nil
+	end
+
+	vars.destroyOrphanedLocalTryOnModels(nil)
+
+	vars.resetLocalTryOnState()
+	vars.restoreLocalCharacter()
+	vars.updateWearButtonState()
+end
+
+vars.abortLocalTryOnForSeatedPlayer = function()	vars.stopLocalTryOn(false)
+	vars.WearButton.Active = true
+	vars.updateWearButtonState()
+	vars.showSeatedTryOnBlocked()
+end
+
+vars.CHARACTER_BODY_PART_NAMES = {
+	Head = true,
+	HumanoidRootPart = true,
+	Torso = true,
+	UpperTorso = true,
+	LowerTorso = true,
+	["Left Arm"] = true,
+	["Right Arm"] = true,
+	["Left Leg"] = true,
+	["Right Leg"] = true,
+	LeftUpperArm = true,
+	LeftLowerArm = true,
+	LeftHand = true,
+	RightUpperArm = true,
+	RightLowerArm = true,
+	RightHand = true,
+	LeftUpperLeg = true,
+	LeftLowerLeg = true,
+	LeftFoot = true,
+	RightUpperLeg = true,
+	RightLowerLeg = true,
+	RightFoot = true,
+}
+
+vars.getCharacterTopLevel = function(instance, character)	local current = instance
+	while current and current.Parent and current.Parent ~= character do
+		current = current.Parent
+	end
+	return current and current.Parent == character and current or nil
+end
+
+vars.isExternalCharacterAttachment = function(instance, character)	if instance:FindFirstAncestorOfClass("Tool") or instance:FindFirstAncestorOfClass("VehicleSeat") then
+		return true
+	end
+
+	local topLevel = vars.getCharacterTopLevel(instance, character)
+	if not topLevel then return true end
+
+	if topLevel:IsA("Accessory") then
+		return false
+	end
+
+	local modelAncestor = instance:FindFirstAncestorOfClass("Model")
+	if modelAncestor and modelAncestor ~= character then
+		return true
+	end
+
+	if topLevel:IsA("BasePart") and vars.CHARACTER_BODY_PART_NAMES[topLevel.Name] then
+		if instance:IsA("BasePart") and instance ~= topLevel and instance.Parent == topLevel and not vars.CHARACTER_BODY_PART_NAMES[instance.Name] then
+			return true
+		end
+		return false
+	end
+
+	return true
+end
+
+vars.hideCharacterInstance = function(instance)	if not instance then return end
+	local character = vars.LocalPlayer.Character
+	if not character or not instance:IsDescendantOf(character) then return end
+	if vars.isExternalCharacterAttachment(instance, character) then return end
+
+	if instance:IsA("BasePart") then
+		if vars.hiddenCharacterParts[instance] == nil then
+			vars.hiddenCharacterParts[instance] = instance.LocalTransparencyModifier
+		end
+		instance.LocalTransparencyModifier = 1
+	elseif instance:IsA("Decal") or instance:IsA("Texture") then
+		if vars.hiddenCharacterDecals[instance] == nil then
+			vars.hiddenCharacterDecals[instance] = instance.Transparency
+		end
+		instance.Transparency = 1
+	end
+end
+
+vars.hideCharacterLocally = function(character)	if not character then return end
+	for _, instance in ipairs(character:GetDescendants()) do
+		vars.hideCharacterInstance(instance)
+	end
+	vars.setLocalTryOnConnection("visibility", character.DescendantAdded, vars.hideCharacterInstance)
+end
+
+vars.enforceCharacterHidden = function()	for part in pairs(vars.hiddenCharacterParts) do
+		if part and part.Parent and part.LocalTransparencyModifier ~= 1 then
+			part.LocalTransparencyModifier = 1
+		end
+	end
+	for decal in pairs(vars.hiddenCharacterDecals) do
+		if decal and decal.Parent and decal.Transparency ~= 1 then
+			decal.Transparency = 1
+		end
+	end
+end
+
+vars.isFirstPersonCamera = function(character)	local camera = vars.Workspace.CurrentCamera
+	local head = character and character:FindFirstChild("Head", true)
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not camera or not head or not humanoid then return false end
+
+	local cameraDistance = (camera.CFrame.Position - head.Position).Magnitude
+	local cameraFollowsCharacter = camera.CameraSubject == humanoid or (camera.CameraSubject and camera.CameraSubject:IsDescendantOf(character))
+	return cameraFollowsCharacter and cameraDistance <= 1.65
+end
+
+vars.setLocalTryOnFirstPersonVisibility = function(hidden)	if not vars.localTryOnModel or vars.localTryOnHiddenInFirstPerson == hidden then return end
+	vars.localTryOnHiddenInFirstPerson = hidden
+
+	for _, instance in ipairs(vars.localTryOnModel:GetDescendants()) do
+		if instance:IsA("BasePart") then
+			instance.LocalTransparencyModifier = hidden and 1 or 0
+		elseif instance:IsA("Decal") or instance:IsA("Texture") then
+			pcall(function() instance.LocalTransparencyModifier = hidden and 1 or 0 end)
+		end
+	end
+end
+
+vars.disableLocalTryOnCollision = function(instance)	if not instance or not instance:IsA("BasePart") then return end
+	vars.localTryOnCollisionParts[instance] = true
+	pcall(function()
+		if instance.CanCollide then instance.CanCollide = false end
+		if instance.CanTouch then instance.CanTouch = false end
+		if instance.CanQuery then instance.CanQuery = false end
+		if not instance.Massless then instance.Massless = true end
+	end)
+end
+
+vars.enforceLocalTryOnNoCollision = function()	for instance in pairs(vars.localTryOnCollisionParts) do
+		if instance and instance.Parent then
+			pcall(function()
+				if instance.CanCollide then instance.CanCollide = false end
+				if instance.CanTouch then instance.CanTouch = false end
+				if instance.CanQuery then instance.CanQuery = false end
+				if not instance.Massless then instance.Massless = true end
+			end)
+		else
+			vars.localTryOnCollisionParts[instance] = nil
+		end
+	end
+end
+
+vars.isLocalTryOnModelValid = function(model)	if not model or not model:IsA("Model") then return false end
+	if not model:IsDescendantOf(vars.Workspace) then return false end
+	if not model:FindFirstChildOfClass("Humanoid") then return false end
+	local root = model:FindFirstChild("HumanoidRootPart", true) or model.PrimaryPart or model:FindFirstChild("Head", true)
+	return root ~= nil and root:IsA("BasePart")
+end
+
+vars.prepareLocalModel = function(model)	local modelHumanoid = model:FindFirstChildOfClass("Humanoid")
+	if modelHumanoid then
+		modelHumanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		modelHumanoid.RequiresNeck = false
+		modelHumanoid.AutomaticScalingEnabled = false
+		pcall(function() modelHumanoid.EvaluateStateMachine = false end)
+		pcall(function()
+			for _, state in ipairs(Enum.HumanoidStateType:GetEnumItems()) do
+				if state ~= Enum.HumanoidStateType.None then modelHumanoid:SetStateEnabled(state, false) end
+			end
+			modelHumanoid:ChangeState(Enum.HumanoidStateType.None)
+		end)
+	end
+
+	local rootPart = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+	for _, instance in ipairs(model:GetDescendants()) do
+		if instance:IsA("BasePart") then
+			instance.Anchored = (instance == rootPart)
+			instance.CanCollide = false
+			instance.CanTouch = false
+			instance.CanQuery = false
+			instance.Massless = true
+			instance.LocalTransparencyModifier = 0
+		elseif instance:IsA("Decal") or instance:IsA("Texture") then
+			pcall(function() instance.LocalTransparencyModifier = 0 end)
+		elseif instance:IsA("Script") or instance:IsA("LocalScript") then
+			pcall(function() instance.Disabled = true end)
+		end
+	end
+end
+
+vars.setLocalTryOnStagingVisibility = function(model, hidden)	if not model then return end
+	for _, instance in ipairs(model:GetDescendants()) do
+		if instance:IsA("BasePart") then
+			instance.LocalTransparencyModifier = hidden and 1 or 0
+		elseif instance:IsA("Decal") or instance:IsA("Texture") then
+			pcall(function() instance.LocalTransparencyModifier = hidden and 1 or 0 end)
+		end
+	end
+end
+
+vars.getPartBottomY = function(part)	local halfSize = part.Size / 2
+	local lowestY = math.huge
+	for _, x in ipairs({-halfSize.X, halfSize.X}) do
+		for _, y in ipairs({-halfSize.Y, halfSize.Y}) do
+			for _, z in ipairs({-halfSize.Z, halfSize.Z}) do
+				lowestY = math.min(lowestY, part.CFrame:PointToWorldSpace(Vector3.new(x, y, z)).Y)
+			end
+		end
+	end
+	return lowestY
+end
+
+vars.getFeetBottomY = function(model)	local footNames = {"LeftFoot", "RightFoot", "Left Leg", "Right Leg"}
+	local lowestY = math.huge
+	local foundFoot = false
+	local seen = {}
+
+	for _, footName in ipairs(footNames) do
+		local foot = model:FindFirstChild(footName, true)
+		if foot and foot:IsA("BasePart") and not seen[foot] then
+			seen[foot] = true
+			foundFoot = true
+			lowestY = math.min(lowestY, vars.getPartBottomY(foot))
+		end
+	end
+	return foundFoot and lowestY or nil
+end
+
+vars.calculateLocalTryOnSwimOffset = function(character, model, characterRoot, generatedRoot)	local charTorso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso") or characterRoot
+	local modelTorso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or generatedRoot
+	local charTorsoY = characterRoot.CFrame:ToObjectSpace(charTorso.CFrame).Y
+	local modelTorsoY = generatedRoot.CFrame:ToObjectSpace(modelTorso.CFrame).Y
+	return Vector3.new(0, charTorsoY - modelTorsoY, 0)
+end
+
+vars.calculateGroundOffsetFromCurrentPlacement = function(character, model, currentOffset)	if not character or not model then return nil end
+	local characterFeetY = vars.getFeetBottomY(character)
+	local modelFeetY = vars.getFeetBottomY(model)
+	if not characterFeetY or not modelFeetY then return nil end
+
+	local currentOffsetY = currentOffset and currentOffset.Y or 0
+	return Vector3.new(0, characterFeetY - modelFeetY + currentOffsetY, 0)
+end
+
+vars.calculateGroundOffsetFromNeutralCloneFeet = function(character, characterRoot)	if not character or not characterRoot or vars.localTryOnNeutralCloneFeetRootOffsetY == nil then return nil end
+	local characterFeetY = vars.getFeetBottomY(character)
+	if not characterFeetY then return nil end
+	return Vector3.new(0, characterFeetY - characterRoot.Position.Y - vars.localTryOnNeutralCloneFeetRootOffsetY, 0)
+end
+
+vars.getLocalTryOnHipReference = function(model)	if not model then return nil end
+
+	local lowerTorso = model:FindFirstChild("LowerTorso", true)
+	if lowerTorso and lowerTorso:IsA("BasePart") then
+		local leftHipRigAttachment = lowerTorso:FindFirstChild("LeftHipRigAttachment")
+		local rightHipRigAttachment = lowerTorso:FindFirstChild("RightHipRigAttachment")
+		if leftHipRigAttachment and leftHipRigAttachment:IsA("Attachment")
+			and rightHipRigAttachment and rightHipRigAttachment:IsA("Attachment") then
+			return (leftHipRigAttachment.WorldPosition + rightHipRigAttachment.WorldPosition) * 0.5
+		end
+
+		local leftUpperLeg = model:FindFirstChild("LeftUpperLeg", true)
+		local rightUpperLeg = model:FindFirstChild("RightUpperLeg", true)
+		local leftHipAttachment = leftUpperLeg and leftUpperLeg:FindFirstChild("LeftHipAttachment")
+		local rightHipAttachment = rightUpperLeg and rightUpperLeg:FindFirstChild("RightHipAttachment")
+		if leftHipAttachment and leftHipAttachment:IsA("Attachment")
+			and rightHipAttachment and rightHipAttachment:IsA("Attachment") then
+			return (leftHipAttachment.WorldPosition + rightHipAttachment.WorldPosition) * 0.5
+		end
+	end
+
+	local torso = model:FindFirstChild("Torso", true)
+	if torso and torso:IsA("BasePart") then
+		local leftHip = torso:FindFirstChild("Left Hip")
+		local rightHip = torso:FindFirstChild("Right Hip")
+		if leftHip and leftHip:IsA("Motor6D") and rightHip and rightHip:IsA("Motor6D") then
+			local leftPart0 = leftHip.Part0 or torso
+			local rightPart0 = rightHip.Part0 or torso
+			local leftJointWorld = leftPart0.CFrame * leftHip.C0 * leftHip.Transform
+			local rightJointWorld = rightPart0.CFrame * rightHip.C0 * rightHip.Transform
+			return (leftJointWorld.Position + rightJointWorld.Position) * 0.5
+		end
+	end
+
+	return nil
+end
+
+vars.calculateLocalTryOnSeatedHipOffset = function(character, model, currentOffset)	if not vars.scriptAlive or not model or model ~= vars.localTryOnModel or not model:IsDescendantOf(vars.Workspace) then return nil end
+	if not character or not character.Parent then return nil end
+
+	local characterHip = vars.getLocalTryOnHipReference(character)
+	local modelHip = vars.getLocalTryOnHipReference(model)
+	if not characterHip or not modelHip then return nil end
+
+	local baseOffset = currentOffset or Vector3.zero
+	return baseOffset + (characterHip - modelHip)
+end
+
+vars.getLocalTryOnSeatedHipOffsetLocal = function(characterRoot, worldOffset)	if not characterRoot or not worldOffset then return Vector3.zero end
+	return characterRoot.CFrame:VectorToObjectSpace(worldOffset)
+end
+
+vars.isCloneSitAnimationSettled = function(model)	if not model then return false end
+
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return false end
+
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if not animator then return false end
+
+	local enumRig = humanoid.RigType
+	local isR6 = enumRig == Enum.HumanoidRigType.R6
+		or (model:FindFirstChild("Torso") ~= nil and model:FindFirstChild("UpperTorso") == nil)
+	local resolved = vars.resolveAnimationIds(model, nil, isR6)
+	local sitId = vars.parseAssetId(resolved and resolved.Sit)
+	if not sitId then return false end
+
+	local sitTrack = nil
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+		if track and track.Animation then
+			local trackId = vars.parseAssetId(track.Animation.AnimationId)
+			if trackId == sitId and track.IsPlaying then
+				sitTrack = track
+				break
+			end
+		end
+	end
+	if not sitTrack then return false end
+
+	if sitTrack.WeightTarget < 0.95 then return false end
+	if math.abs(sitTrack.WeightCurrent - sitTrack.WeightTarget) > 0.02 then return false end
+
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+		if track ~= sitTrack and track.IsPlaying and track.WeightCurrent > 0.05 then
+			return false
+		end
+	end
+
+	return true
+end
+
+vars.isPlayerSitAnimationCleared = function(character)	if not character then return true end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return true end
+
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if not animator then return true end
+
+	local isR6 = humanoid.RigType == Enum.HumanoidRigType.R6
+		or (character:FindFirstChild("Torso") ~= nil and character:FindFirstChild("UpperTorso") == nil)
+	local resolved = vars.resolveAnimationIds(character, nil, isR6)
+	local sitId = vars.parseAssetId(resolved and resolved.Sit)
+	if not sitId then return true end
+
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+		if track and track.Animation then
+			local trackId = vars.parseAssetId(track.Animation.AnimationId)
+			if trackId == sitId and (track.IsPlaying or track.WeightCurrent > 0.05 or track.WeightTarget > 0.05) then
+				return false
+			end
+		end
+	end
+
+	return true
+end
+
+vars.waitForCloneSitAnimationToSettle = function(character, model, playerHumanoid, seatPart, timeoutSeconds)	local deadline = os.clock() + (timeoutSeconds or 0.6)
+
+	while vars.scriptAlive and os.clock() < deadline do
+		if not character or not character.Parent or not playerHumanoid then return false end
+		if not model or model ~= vars.localTryOnModel or not model:IsDescendantOf(vars.Workspace) then return false end
+
+		local state = playerHumanoid:GetState()
+		local stillSeated = playerHumanoid.Sit
+			or playerHumanoid.SeatPart ~= nil
+			or state == Enum.HumanoidStateType.Seated
+		if not stillSeated or playerHumanoid.SeatPart ~= seatPart then return false end
+
+		if vars.isCloneSitAnimationSettled(model) then
+			return true
+		end
+
+		vars.RunService.Heartbeat:Wait()
+	end
+
+	return false
+end
+
+vars.scheduleSeatHipCalibrationAfterHeartbeat = function(character, model, playerHumanoid, seatPart, baseGroundOffset)	vars.localTryOnSeatCalibrationToken = vars.localTryOnSeatCalibrationToken + 1
+	local calibrationToken = vars.localTryOnSeatCalibrationToken
+	vars.localTryOnSeatCalibrationPending = true
+
+	task.spawn(function()
+		local settled = vars.waitForCloneSitAnimationToSettle(character, model, playerHumanoid, seatPart, 0.6)
+
+		if not vars.scriptAlive or calibrationToken ~= vars.localTryOnSeatCalibrationToken then return end
+		if not settled then
+			vars.localTryOnSeatCalibrationPending = false
+			return
+		end
+		if not model or model ~= vars.localTryOnModel or not model:IsDescendantOf(vars.Workspace) then
+			vars.localTryOnSeatCalibrationPending = false
+			return
+		end
+		if not character or not character.Parent or not playerHumanoid then
+			vars.localTryOnSeatCalibrationPending = false
+			return
+		end
+
+		local state = playerHumanoid:GetState()
+		local stillSeated = playerHumanoid.Sit or playerHumanoid.SeatPart ~= nil or state == Enum.HumanoidStateType.Seated
+		if not stillSeated or playerHumanoid.SeatPart ~= seatPart then
+			vars.localTryOnSeatCalibrationPending = false
+			return
+		end
+
+		local characterRoot = character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
+		if not characterRoot then
+			vars.localTryOnSeatCalibrationPending = false
+			return
+		end
+
+		local seatedOffset = vars.calculateLocalTryOnSeatedHipOffset(character, model, baseGroundOffset)
+		if seatedOffset then
+			vars.localTryOnSeatedHipOffsetLocal = vars.getLocalTryOnSeatedHipOffsetLocal(characterRoot, seatedOffset)
+			vars.localTryOnSeatedHipOffsetValid = true
+			vars.localTryOnPositionMode = "Seat"
+		end
+		vars.localTryOnSeatCalibrationPending = false
+	end)
+end
+
+vars.isGroundPlacementState = function(state)	return state == Enum.HumanoidStateType.Running
+		or state == Enum.HumanoidStateType.Landed
+		or state == Enum.HumanoidStateType.Standing
+		or state == Enum.HumanoidStateType.PlatformStanding
+end
+
+vars.tryOnSelectedAvatarLocally = function()	if vars.localTryOnBuilding then return end
+
+	local selectedData = vars.ui.selectedAvatar
+	if not selectedData or not selectedData.Properties then
+		vars.Status.Text = "[!] Select an avatar first."
+		vars.clearDiagnostics()
+		return
+	end
+
+	vars.settings.lastAvatar = {
+		Signature = selectedData.Signature or vars.getAvatarSignature(selectedData.Properties, selectedData.RigType or "R6"),
+		FilePath = selectedData.FilePath,
+		FileName = selectedData.FileName,
+		Name = selectedData.DisplayName or selectedData.Name or selectedData.Username
+	}
+	vars.settings.lastMethod = vars.placeholderMode and "placeholder" or "normal"
+	vars.saveSettings()
+
+	if vars.IS_CATALOG_AVATAR_CREATOR then
+		local ok, err = vars.wearAvatarThroughCatalog(selectedData)
+		if ok then
+			vars.tryOnActive = true
+			vars.Status.Text = "[FE] Avatar worn through Catalog Avatar Creator."
+			vars.clearDiagnostics()
+			return
+		end
+		vars.tryOnActive = false
+		vars.showDiagnostics("CAC avatar wear failed.", tostring(err))
+		return
+	end
+
+	local character = vars.LocalPlayer.Character
+	local initialHumanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if vars.placeholderMode and initialHumanoid and initialHumanoid.RigType == Enum.HumanoidRigType.R6 then
+		vars.tryOnActive = true
+		vars.Status.Text = "[...] Applying R6 placeholder..."
+		vars.clearDiagnostics()
+		local ok, err = vars.applyPlaceholderR6(selectedData)
+		if ok then
+			vars.Status.Text = "[OK] R6 placeholder active!"
+			return
+		end
+		vars.tryOnActive = false
+		vars.showDiagnostics("R6 placeholder failed.", tostring(err))
+		return
+	end
+	if not character or not character.Parent then
+		vars.showDiagnostics("Local try-on failed.", "Your character is not available yet. Waiting for spawn...")
+		return
+	end
+
+	if vars.isCharacterCurrentlySitting(character, initialHumanoid) then
+		vars.abortLocalTryOnForSeatedPlayer()
+		return
+	end
+
+	vars.tryOnActive = true
+	vars.stopLocalTryOn(true)
+	vars.localTryOnBuildId = vars.localTryOnBuildId + 1
+	local currentBuildId = vars.localTryOnBuildId
+	vars.localTryOnBuilding = true
+	vars.WearButton.Active = false
+	vars.updateWearButtonState()
+	vars.Status.Text = "[...] Building local avatar..."
+	vars.clearDiagnostics()
+
+	local rigType = vars.getEnumRigType(selectedData.RigType)
+	local playerHumanoidForEmotes = initialHumanoid
+	local lastTryOnError = "Unknown local avatar creation failure."
+	local seatDetectedDuringBuild = false
+
+	if initialHumanoid then
+		vars.setLocalTryOnConnection("buildSeat", initialHumanoid.Seated, function(active)
+			if active then
+				seatDetectedDuringBuild = true
+			end
+		end)
+	end
+
+	local function seatBlockedDuringBuild()
+		return seatDetectedDuringBuild or vars.isCharacterCurrentlySitting(character, initialHumanoid)
+	end
+
+	for attempt = 1, 3 do
+		if seatBlockedDuringBuild() then
+			vars.abortLocalTryOnForSeatedPlayer()
+			return
+		end
+		if not vars.scriptAlive or currentBuildId ~= vars.localTryOnBuildId then
+			vars.localTryOnBuilding = false
+			vars.WearButton.Active = true
+			vars.updateWearButtonState()
+			return
+		end
+
+		if attempt > 1 then
+			vars.Status.Text = string.format("[...] Retrying local avatar... (%d/3)", attempt)
+			task.wait(0.1 * (attempt - 1))
+			if seatBlockedDuringBuild() then
+				vars.abortLocalTryOnForSeatedPlayer()
+				return
+			end
+			if not vars.scriptAlive or currentBuildId ~= vars.localTryOnBuildId then
+				vars.localTryOnBuilding = false
+				vars.WearButton.Active = true
+				vars.updateWearButtonState()
+				return
+			end
+		end
+
+		local description = vars.reconstructHumanoidDescription(selectedData.Properties)
+		vars.mergePlayerEmotesIntoDescription(description, playerHumanoidForEmotes, rigType)
+
+		local okCreate, modelOrError = pcall(function()
+			return vars.Players:CreateHumanoidModelFromDescriptionAsync(description, rigType)
+		end)
+		pcall(function() description:Destroy() end)
+
+		if seatBlockedDuringBuild() then
+			if typeof(modelOrError) == "Instance" then
+				pcall(function() modelOrError:Destroy() end)
+			end
+			vars.abortLocalTryOnForSeatedPlayer()
+			return
+		end
+
+		if not okCreate or typeof(modelOrError) ~= "Instance" or not modelOrError:IsA("Model") then
+			lastTryOnError = tostring(modelOrError)
+			if modelOrError and typeof(modelOrError) == "Instance" then
+				pcall(function() modelOrError:Destroy() end)
+			end
+			continue
+		end
+
+		local model = modelOrError
+		local updateCloneAnims = nil
+		local okSetup, setupError = pcall(function()
+			model.Name = "LocalWearer_LocalTryOn"
+			vars.applyBodyColors(model, selectedData.Properties)
+			vars.applyHeadShapeToModel(model, selectedData.Properties)
+			vars.applyRigidAccessoryRefinements(model, selectedData.Properties)
+
+			local generatedRoot = model:FindFirstChild("HumanoidRootPart", true) or model.PrimaryPart or model:FindFirstChild("Head", true)
+			local characterRoot = character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
+
+			if not generatedRoot then error("Generated avatar missing root part.") end
+			if not characterRoot then error("Your character missing root part.") end
+
+			vars.prepareLocalModel(model)
+
+			for _, instance in ipairs(model:GetDescendants()) do
+				vars.disableLocalTryOnCollision(instance)
+			end
+
+			vars.setLocalTryOnConnection("collision", model.DescendantAdded, vars.disableLocalTryOnCollision)
+
+			vars.setLocalTryOnConnection("preSimulation", vars.RunService.PreSimulation, vars.enforceLocalTryOnNoCollision)
+			vars.enforceLocalTryOnNoCollision()
+
+			vars.setLocalTryOnStagingVisibility(model, true)
+			generatedRoot.CFrame = characterRoot.CFrame + Vector3.new(0, 100, 0)
+			model.Parent = vars.Workspace
+			if not vars.isLocalTryOnModelValid(model) then
+				error("Generated avatar was removed or invalid immediately after entering Workspace.")
+			end
+
+			vars.localTryOnModel = model
+
+			vars.RunService.Heartbeat:Wait()
+			if seatBlockedDuringBuild() then
+				error("Local try-on blocked: player became seated during avatar build.")
+			end
+			if not vars.isLocalTryOnModelValid(model) then
+				error("Generated avatar did not survive initial rig settling.")
+			end
+
+			generatedRoot = model:FindFirstChild("HumanoidRootPart", true) or model.PrimaryPart or model:FindFirstChild("Head", true)
+			if not generatedRoot then error("Generated avatar root disappeared after rig settling.") end
+
+			generatedRoot.CFrame = characterRoot.CFrame
+
+			local initialState = initialHumanoid and initialHumanoid:GetState()
+			local initiallySwimming = initialState == Enum.HumanoidStateType.Swimming
+
+			vars.currentVerticalOffset = Vector3.zero
+			vars.localTryOnRootPart = generatedRoot
+			vars.localTryOnSwimOffset = vars.calculateLocalTryOnSwimOffset(character, model, characterRoot, generatedRoot)
+			local cloneFeetY = vars.getFeetBottomY(model)
+			vars.localTryOnNeutralCloneFeetRootOffsetY = cloneFeetY and (cloneFeetY - characterRoot.Position.Y) or nil
+			vars.localTryOnGroundOffset = vars.calculateGroundOffsetFromCurrentPlacement(character, model, Vector3.zero)
+			if not vars.localTryOnGroundOffset then
+				error("Could not establish initial feet-to-feet ground alignment.")
+			end
+			vars.localTryOnGroundOffsetValid = true
+			vars.localTryOnSeatedHipOffsetValid = false
+			vars.localTryOnPositionMode = "Ground"
+			vars.localTryOnSeatCalibrationPending = false
+			vars.localTryOnSeatCalibrationToken = vars.localTryOnSeatCalibrationToken + 1
+			vars.localTryOnGroundCalibrationFrames = 0
+			vars.localTryOnSwimTransitionActive = false
+			vars.localTryOnSwimTransitionStart = Vector3.zero
+			vars.localTryOnSwimTransitionStartedAt = 0
+			vars.localTryOnLastSwimming = initiallySwimming
+			vars.localTryOnSeatPart = nil
+
+			vars.currentVerticalOffset = initiallySwimming and vars.localTryOnSwimOffset or vars.localTryOnGroundOffset
+			vars.localTryOnRootPart.CFrame = characterRoot.CFrame + vars.currentVerticalOffset
+
+			vars.enforceLocalTryOnNoCollision()
+			vars.setLocalTryOnStagingVisibility(model, false)
+			vars.localTryOnHiddenInFirstPerson = false
+			vars.setLocalTryOnFirstPersonVisibility(vars.isFirstPersonCamera(character))
+
+			updateCloneAnims = vars.bindAnimationSync(character, model, selectedData.Properties, selectedData.RigType)
+
+			if seatBlockedDuringBuild() then
+				error("Local try-on blocked: player became seated during avatar build.")
+			end
+
+			if not vars.isLocalTryOnModelValid(model) then
+				error("Generated avatar did not survive animation setup.")
+			end
+
+			vars.hideCharacterLocally(character)
+
+			task.spawn(function()
+				if vars.scriptAlive and model.Parent and model:IsDescendantOf(vars.Workspace) then
+					vars.preloadAvatarVisualContent(model)
+				end
+			end)
+		end)
+
+		if not okSetup then
+			if vars.localTryOnModel == model then vars.localTryOnModel = nil end
+			vars.setLocalTryOnConnection("collision", nil)
+			vars.setLocalTryOnConnection("preSimulation", nil)
+			pcall(function() model:Destroy() end)
+			lastTryOnError = tostring(setupError)
+			if seatBlockedDuringBuild() then
+				vars.abortLocalTryOnForSeatedPlayer()
+				return
+			end
+		end
+
+		if okSetup and vars.scriptAlive and currentBuildId == vars.localTryOnBuildId and vars.isLocalTryOnModelValid(model) then
+			if seatBlockedDuringBuild() then
+				vars.abortLocalTryOnForSeatedPlayer()
+				return
+			end
+
+			vars.destroyOrphanedLocalTryOnModels(model)
+			vars.enforceLocalTryOnNoCollision()
+			vars.setLocalTryOnConnection("buildSeat", nil)
+			vars.localTryOnBuilding = false
+			vars.WearButton.Active = true
+			vars.setLocalTryOnConnection("position", vars.RunService.RenderStepped, function()
+				if not vars.scriptAlive then return end
+
+				if not vars.localTryOnModel or not vars.localTryOnModel:IsDescendantOf(vars.Workspace) then
+					if vars.tryOnActive and not vars.localTryOnBuilding and not vars.localTryOnMissingRecoveryPending then
+						vars.localTryOnMissingRecoveryPending = true
+						local missingBuildId = vars.localTryOnBuildId
+						task.delay(0.15, function()
+							vars.localTryOnMissingRecoveryPending = false
+							if not vars.scriptAlive or missingBuildId ~= vars.localTryOnBuildId or vars.localTryOnBuilding or not vars.tryOnActive then return end
+							if not vars.localTryOnModel or not vars.localTryOnModel:IsDescendantOf(vars.Workspace) then
+								vars.stopLocalTryOn(false)
+								vars.Status.Text = "[!] Local try-on was removed by this experience. Original avatar restored."
+								vars.showDiagnostics(
+									"Local try-on unavailable in this experience.",
+									"The generated avatar was removed after creation. Your real avatar has been restored. Try again; some games replace or restrict local Humanoid models."
+								)
+							end
+						end)
+					end
+					return
+				end
+
+				vars.localTryOnMissingRecoveryPending = false
+				vars.enforceLocalTryOnNoCollision()
+
+				if not character or not character.Parent then
+					vars.stopLocalTryOn(vars.tryOnActive)
+					vars.updateWearButtonState()
+					if vars.tryOnActive then vars.Status.Text = "[...] Character respawning..." end
+					return
+				end
+
+				local characterRoot = character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
+				local playerHumanoid = character:FindFirstChildOfClass("Humanoid")
+
+				if not characterRoot or not vars.localTryOnRootPart then
+					vars.stopLocalTryOn(vars.tryOnActive)
+					vars.updateWearButtonState()
+					if vars.tryOnActive then vars.Status.Text = "[...] Waiting for character..." end
+					return
+				end
+
+				local currentState = playerHumanoid and playerHumanoid:GetState()
+				local isSwimming = (currentState == Enum.HumanoidStateType.Swimming)
+				local isSeated = playerHumanoid and (playerHumanoid.Sit or playerHumanoid.SeatPart ~= nil or currentState == Enum.HumanoidStateType.Seated) or false
+				local seatPart = playerHumanoid and playerHumanoid.SeatPart or nil
+
+				if not isSeated and isSwimming ~= vars.localTryOnLastSwimming then
+					vars.localTryOnLastSwimming = isSwimming
+					vars.localTryOnSwimTransitionActive = isSwimming or vars.localTryOnGroundOffsetValid
+					vars.localTryOnSwimTransitionStart = vars.currentVerticalOffset
+					vars.localTryOnSwimTransitionStartedAt = os.clock()
+				elseif isSeated then
+					vars.localTryOnLastSwimming = isSwimming
+					vars.localTryOnSwimTransitionActive = false
+				end
+
+				if updateCloneAnims then updateCloneAnims() end
+
+				local targetOffset = vars.currentVerticalOffset
+
+				if isSeated then
+					if (vars.localTryOnPositionMode ~= "Seat" and not vars.localTryOnSeatCalibrationPending) or vars.localTryOnSeatPart ~= seatPart then
+						vars.localTryOnPositionMode = "SeatCalibration"
+						vars.localTryOnGroundCalibrationFrames = 0
+						vars.localTryOnSeatPart = seatPart
+						vars.localTryOnSeatedHipOffsetValid = false
+						vars.localTryOnSeatTransitionActive = false
+						if not vars.localTryOnSeatCalibrationPending then
+							vars.scheduleSeatHipCalibrationAfterHeartbeat(character, vars.localTryOnModel, playerHumanoid, seatPart, vars.localTryOnGroundOffset)
+						end
+					end
+
+					if vars.localTryOnSeatedHipOffsetValid then
+						if not vars.localTryOnSeatTransitionActive then
+							vars.localTryOnSeatTransitionActive = true
+							vars.localTryOnSeatTransitionStartLocal = characterRoot.CFrame:VectorToObjectSpace(vars.currentVerticalOffset)
+							vars.localTryOnSeatTransitionStartedAt = os.clock()
+						end
+
+						local alpha = math.clamp((os.clock() - vars.localTryOnSeatTransitionStartedAt) / 0.16, 0, 1)
+						local eased = alpha * alpha * (3 - 2 * alpha)
+						local blendedLocalOffset = vars.localTryOnSeatTransitionStartLocal:Lerp(vars.localTryOnSeatedHipOffsetLocal, eased)
+						targetOffset = characterRoot.CFrame:VectorToWorldSpace(blendedLocalOffset)
+					else
+						targetOffset = vars.currentVerticalOffset
+					end
+				else
+					if vars.localTryOnPositionMode == "Seat" or vars.localTryOnPositionMode == "SeatCalibration" then
+						vars.localTryOnSeatCalibrationToken = vars.localTryOnSeatCalibrationToken + 1
+						vars.localTryOnSeatCalibrationPending = false
+						vars.localTryOnSeatPart = nil
+						vars.localTryOnSeatedHipOffsetValid = false
+						vars.localTryOnSeatTransitionActive = false
+						vars.localTryOnSeatTransitionStartLocal = Vector3.zero
+						vars.localTryOnSeatTransitionStartedAt = 0
+						if vars.localTryOnGroundOffsetValid then
+							vars.localTryOnPositionMode = "Ground"
+							vars.localTryOnGroundCalibrationFrames = 0
+							targetOffset = isSwimming and vars.localTryOnSwimOffset or vars.localTryOnGroundOffset
+						else
+							vars.localTryOnPositionMode = "GroundCalibration"
+							vars.localTryOnGroundCalibrationFrames = 2
+						end
+					end
+
+					if vars.localTryOnPositionMode == "GroundCalibration" then
+						if not isSwimming and vars.isGroundPlacementState(currentState) then
+							if not vars.isPlayerSitAnimationCleared(character) then
+								vars.localTryOnGroundCalibrationFrames = 2
+							elseif vars.localTryOnGroundCalibrationFrames > 0 then
+								vars.localTryOnGroundCalibrationFrames = vars.localTryOnGroundCalibrationFrames - 1
+							end
+							if vars.localTryOnGroundCalibrationFrames == 0 and vars.isPlayerSitAnimationCleared(character) then
+								local groundOffset = vars.calculateGroundOffsetFromNeutralCloneFeet(character, characterRoot)
+								if groundOffset then
+									vars.localTryOnGroundOffset = groundOffset
+									vars.localTryOnGroundOffsetValid = true
+									vars.localTryOnPositionMode = "Ground"
+									targetOffset = groundOffset
+								else
+									vars.localTryOnGroundCalibrationFrames = 1
+								end
+							end
+						else
+							vars.localTryOnGroundCalibrationFrames = 2
+						end
+						targetOffset = (vars.localTryOnPositionMode == "Ground") and vars.localTryOnGroundOffset or targetOffset
+					elseif isSwimming then
+						local desiredSwimOffset = vars.localTryOnSwimOffset
+						if vars.localTryOnSwimTransitionActive then
+							local alpha = math.clamp((os.clock() - vars.localTryOnSwimTransitionStartedAt) / 0.16, 0, 1)
+							local eased = alpha * alpha * (3 - 2 * alpha)
+							targetOffset = vars.localTryOnSwimTransitionStart:Lerp(desiredSwimOffset, eased)
+							if alpha >= 1 then
+								vars.localTryOnSwimTransitionActive = false
+								targetOffset = desiredSwimOffset
+							end
+						else
+							targetOffset = desiredSwimOffset
+						end
+					else
+						local desiredGroundOffset = vars.localTryOnGroundOffset
+						if vars.localTryOnSwimTransitionActive then
+							local alpha = math.clamp((os.clock() - vars.localTryOnSwimTransitionStartedAt) / 0.16, 0, 1)
+							local eased = alpha * alpha * (3 - 2 * alpha)
+							targetOffset = vars.localTryOnSwimTransitionStart:Lerp(desiredGroundOffset, eased)
+							if alpha >= 1 then
+								vars.localTryOnSwimTransitionActive = false
+								targetOffset = desiredGroundOffset
+							end
+						else
+							targetOffset = desiredGroundOffset
+						end
+					end
+				end
+
+				vars.currentVerticalOffset = targetOffset
+				vars.localTryOnRootPart.CFrame = characterRoot.CFrame + vars.currentVerticalOffset
+
+				vars.enforceCharacterHidden()
+				vars.setLocalTryOnFirstPersonVisibility(vars.isFirstPersonCamera(character))
+			end)
+
+			vars.updateWearButtonState()
+			vars.Status.Text = "[OK] Local try-on active!"
+			return
+		end
+
+		lastTryOnError = tostring(setupError)
+		pcall(function() model:Destroy() end)
+		vars.localTryOnModel = nil
+		vars.localTryOnRootPart = nil
+		vars.localTryOnGroundOffset = Vector3.zero
+		vars.localTryOnSwimOffset = Vector3.zero
+		vars.currentVerticalOffset = Vector3.zero
+		vars.localTryOnSeatedHipOffsetValid = false
+		vars.localTryOnSeatPart = nil
+		vars.localTryOnPositionMode = "Ground"
+		vars.localTryOnSeatCalibrationPending = false
+		vars.localTryOnSeatCalibrationToken = vars.localTryOnSeatCalibrationToken + 1
+		vars.resetLocalTryOnState()
+		vars.disconnectLocalTryOnConnections()
+	end
+
+	vars.setLocalTryOnConnection("buildSeat", nil)
+	vars.localTryOnBuilding = false
+	vars.WearButton.Active = true
+	vars.updateWearButtonState()
+	vars.showDiagnostics("Local try-on failed.", lastTryOnError)
+end
+
+vars.toggleLocalTryOn = function()	if vars.localTryOnBuilding then return end
+	if vars.localTryOnModel or vars.tryOnActive then
+		vars.tryOnActive = false
+		vars.stopLocalTryOn(false)
+		vars.updateWearButtonState()
+		vars.Status.Text = "Local try-on cleared."
+		vars.clearDiagnostics()
+	else
+		vars.tryOnSelectedAvatarLocally()
+	end
+end
+
+vars.bindCharacterLifecycle = function(character)
+	vars.disconnectConnection(vars.deathConnection)
+	vars.deathConnection = nil
+	if not character then return end
+
+	task.spawn(function()
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		local root = character:WaitForChild("HumanoidRootPart", 10)
+		if not humanoid or not root or not vars.scriptAlive then return end
+
+		vars.deathConnection = humanoid.Died:Connect(function()
+			if vars.tryOnActive or vars.localTryOnModel or vars.localTryOnBuilding or vars.placeholderR6Active or vars.placeholderR6Backup then
+				-- Tear down all visuals attached to the dying character immediately.
+				vars.stopLocalTryOn(true)
+				vars.destroyOrphanedLocalTryOnModels(nil)
+				vars.WearButton.Active = false
+				vars.updateWearButtonState()
+				vars.Status.Text = "[...] Character died. Reapplying avatar after respawn..."
+			end
+		end)
+
+		local function applyToThisCharacter()
+			if not vars.scriptAlive or vars.LocalPlayer.Character ~= character then return end
+			if not vars.tryOnActive or not vars.ui.selectedAvatar then return end
+			vars.tryOnSelectedAvatarLocally()
+		end
+
+		if vars.tryOnActive and vars.ui.selectedAvatar and vars.scriptAlive then
+			task.wait(0.15)
+			applyToThisCharacter()
+
+			if vars.placeholderMode and humanoid.RigType == Enum.HumanoidRigType.R6 then
+				for _, delaySeconds in ipairs({0.45, 1.0, 2.0}) do
+					task.delay(delaySeconds, function()
+						if not vars.scriptAlive or vars.LocalPlayer.Character ~= character then return end
+						if not vars.placeholderMode or not vars.tryOnActive or not vars.ui.selectedAvatar then return end
+						if vars.placeholderR6Building then return end
+					applyToThisCharacter()
+					end)
+				end
+			end
+		else
+			vars.WearButton.Active = true
+			vars.updateWearButtonState()
+		end
+	end)
+end
+
+vars.characterAddedConnection = vars.LocalPlayer.CharacterAdded:Connect(vars.bindCharacterLifecycle)
+
+vars.wire(vars.WearButton.Activated, vars.toggleLocalTryOn)
+
+vars.updatePlaceholderToggleVisual = function()
+	local on = vars.placeholderMode
+	local bg = on and Color3.fromRGB(230,230,230) or vars.COLORS.Surface3
+	local txt = on and Color3.fromRGB(0,0,0) or vars.COLORS.Muted
+	local strokeColor = on and Color3.fromRGB(245, 245, 248) or vars.COLORS.Border
+	vars.TweenService:Create(vars.PlaceholderToggle, TweenInfo.new(0.12), {BackgroundColor3 = bg, TextColor3 = txt}):Play()
+	local stroke = vars.PlaceholderToggle:FindFirstChildOfClass("UIStroke")
+	if stroke then vars.TweenService:Create(stroke, TweenInfo.new(0.12), {Color = strokeColor}):Play() end
+end
+
+vars.wire(vars.PlaceholderToggle.MouseEnter, function()
+	if not vars.placeholderMode then
+		vars.TweenService:Create(vars.PlaceholderToggle, TweenInfo.new(0.12), {
+			BackgroundColor3 = Color3.fromRGB(45, 45, 48), TextColor3 = vars.COLORS.Text
+		}):Play()
+	end
+end)
+vars.wire(vars.PlaceholderToggle.MouseLeave, vars.updatePlaceholderToggleVisual)
+vars.wire(vars.PlaceholderToggle.Activated, function()
+	if vars.placeholderR6Building then return end
+	vars.placeholderMode = not vars.placeholderMode
+	vars.updatePlaceholderToggleVisual()
+	if vars.ui.selectedAvatar and (vars.tryOnActive or vars.localTryOnModel or vars.localTryOnBuilding or vars.placeholderR6Active) then
+		vars.tryOnActive = false
+		vars.stopLocalTryOn(false)
+		task.defer(function()
+			if vars.scriptAlive and vars.ui.selectedAvatar then vars.tryOnSelectedAvatarLocally() end
+		end)
+	else
+		vars.Status.Text = vars.placeholderMode and "Placeholder mode enabled." or "Placeholder mode disabled."
+		vars.clearDiagnostics()
+	end
+end)
+vars.updatePlaceholderToggleVisual()
+
+vars.usernameAvatarBusy = false
+vars.wire(vars.UsernameBox.FocusLost, function()
+	if vars.usernameAvatarBusy then return end
+	local username = tostring(vars.UsernameBox.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if username == "" then return end
+
+	vars.usernameAvatarBusy = true
+	vars.UsernameBox.Active = false
+	vars.SaveSelfButton.Active = false
+	vars.SaveClickedButton.Active = false
+	vars.PlaceholderToggle.Active = false
+	vars.UsernameBox.TextColor3 = vars.COLORS.Muted
+	vars.Status.Text = "[...] Loading profile avatar: @" .. username
+	vars.clearDiagnostics()
+
+	task.spawn(function()
+		local ok, success, result = pcall(function()
+			return vars.saveAndWearUsernameAvatar(username)
+		end)
+		if not ok then
+			vars.showDiagnostics("Profile avatar failed.", tostring(success))
+		elseif not success then
+			vars.showDiagnostics("Profile avatar failed.", tostring(result))
+		end
+
+		if vars.UsernameBox and vars.UsernameBox.Parent then
+			vars.UsernameBox.Active = true
+			vars.UsernameBox.TextColor3 = vars.COLORS.Text
+			vars.SaveSelfButton.Active = true
+			vars.SaveClickedButton.Active = not vars.ui.selectingPlayer
+			vars.PlaceholderToggle.Active = true
+			vars.usernameAvatarBusy = false
+		end
+	end)
+end)
+
+vars.wire(vars.SearchBox:GetPropertyChangedSignal("Text"), function()
+	if not vars.scriptAlive then return end
+	if vars.searchDebounceThread then task.cancel(vars.searchDebounceThread) vars.searchDebounceThread = nil end
+	vars.searchDebounceThread = task.delay(0.15, function()
+		if vars.scriptAlive then vars.filterAvatarCards(vars.SearchBox.Text) end
+	end)
+end)
+
+vars.wire(vars.SaveSelfButton.MouseEnter, function()
+	vars.TweenService:Create(vars.SaveSelfButton, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(79,79,79)}):Play()
+end)
+vars.wire(vars.SaveSelfButton.MouseLeave, function()
+	vars.TweenService:Create(vars.SaveSelfButton, TweenInfo.new(0.12), {BackgroundColor3 = vars.COLORS.Surface3}):Play()
+end)
+vars.wire(vars.SaveSelfButton.Activated, function()
+	if vars.ui.selectingPlayer then vars.stopPlayerSelection() end
+	vars.SaveSelfButton.Active = false
+	vars.SaveSelfButton.Text = "SAVING..."
+	local ok, result = vars.savePlayerAvatar(vars.LocalPlayer)
+	if ok then
+		local catalogOk, catalogName, catalogErr
+		if vars.IS_CATALOG_AVATAR_CREATOR then
+			catalogOk, catalogName, catalogErr = vars.saveAvatarToCatalogOutfit(result)
+		end
+		vars.SaveSelfButton.Text = (not vars.IS_CATALOG_AVATAR_CREATOR or catalogOk) and "SAVED!" or "LOCAL SAVED"
+		vars.SaveSelfButton.BackgroundColor3 = (not vars.IS_CATALOG_AVATAR_CREATOR or catalogOk) and vars.COLORS.Success or vars.COLORS.Danger
+		vars.loadSavedAvatars()
+		vars.populateAvatarList()
+		if vars.IS_CATALOG_AVATAR_CREATOR and catalogOk then
+			vars.Status.Text = "[FE] Saved to Saved Outfits as " .. tostring(catalogName)
+		elseif vars.IS_CATALOG_AVATAR_CREATOR then
+			vars.Status.Text = "[LOCAL] Saved, but CAC outfit save failed."
+			vars.showDiagnostics("CAC outfit save failed.", tostring(catalogErr))
+		else
+			vars.Status.Text = "[OK] Saved your current avatar as " .. tostring(result.FileName)
+		end
+	else
+		vars.SaveSelfButton.Text = "FAILED"
+		vars.SaveSelfButton.BackgroundColor3 = vars.COLORS.Danger
+		vars.showDiagnostics("Failed to save your avatar.", tostring(result))
+	end
+	task.delay(1.1, function()
+		if vars.SaveSelfButton and vars.SaveSelfButton.Parent then
+			vars.SaveSelfButton.Text = "SAVE SELF"
+			vars.SaveSelfButton.BackgroundColor3 = vars.COLORS.Surface3
+			vars.SaveSelfButton.Active = true
+		end
+	end)
+end)
+
+vars.wire(vars.SaveClickedButton.MouseEnter, function()
+	if not vars.ui.selectingPlayer then
+		vars.TweenService:Create(vars.SaveClickedButton, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(79,79,79)}):Play()
+	end
+end)
+vars.wire(vars.SaveClickedButton.MouseLeave, function()
+	if not vars.ui.selectingPlayer then
+		vars.TweenService:Create(vars.SaveClickedButton, TweenInfo.new(0.12), {BackgroundColor3 = vars.COLORS.Surface3}):Play()
+	end
+end)
+vars.wire(vars.SaveClickedButton.Activated, function()
+	if vars.ui.selectingPlayer then
+		vars.stopPlayerSelection()
+		return
+	end
+	vars.ui.selectingPlayer = true
+	vars.ui.selectionPlayer = nil
+	vars.SaveClickedButton.Text = "CLICK A PLAYER"
+	vars.SaveClickedButton.BackgroundColor3 = vars.COLORS.Accent
+	vars.Status.Text = "Select a player to save their current avatar."
+	vars.clearDiagnostics()
+end)
+
+vars.isRefreshing = false
+vars.wire(vars.RefreshButton.MouseEnter, function()
+		local ic = vars.RefreshButton:FindFirstChild("RefreshIcon")
+		vars.TweenService:Create(vars.RefreshButton, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(45, 45, 48)}):Play()
+		if ic then vars.TweenService:Create(ic, TweenInfo.new(0.12), {TextColor3 = vars.COLORS.Text}):Play() end
+	end)
+vars.wire(vars.RefreshButton.MouseLeave, function()
+		local ic = vars.RefreshButton:FindFirstChild("RefreshIcon")
+		vars.TweenService:Create(vars.RefreshButton, TweenInfo.new(0.12), {BackgroundColor3 = vars.COLORS.Surface3}):Play()
+		if ic then vars.TweenService:Create(ic, TweenInfo.new(0.12), {TextColor3 = vars.COLORS.Muted}):Play() end
+	end)
+vars.wire(vars.RefreshButton.Activated, function()
+	if vars.isRefreshing then return end
+	vars.showConfirmation("Refresh Avatar Lists?", function()
+		vars.isRefreshing = true
+		vars.RefreshButton.Text = ""
+		vars.Status.Text = "Refreshing saved avatars..."
+		vars.previewQueueGeneration = vars.previewQueueGeneration + 1
+		table.clear(vars.previewQueue)
+		table.clear(vars.previewStates)
+		task.wait(0.1)
+		vars.loadSavedAvatars()
+		vars.populateAvatarList()
+		vars.RefreshButton.Text = ""
+		task.delay(0.5, function() vars.isRefreshing = false end)
+	end)
+end)
+
+vars.restoreLastAvatar = function()
+	if not vars.settings.autoLoadAvatar or type(vars.settings.lastAvatar) ~= "table" then return false end
+	local last = vars.settings.lastAvatar
+	local match = nil
+	for _, data in ipairs(vars.ui.savedAvatars or {}) do
+		local signature = data.Signature
+		if not signature and data.Properties then signature = vars.getAvatarSignature(data.Properties, data.RigType or "R6") end
+		if (last.Signature and signature == last.Signature) or (last.FilePath and data.FilePath == last.FilePath) or (last.FileName and data.FileName == last.FileName) then
+			match = data
+			break
+		end
+	end
+	if not match then
+		vars.Status.Text = "[!] Auto-load: the last avatar could not be found in saved avatars."
+		return false
+	end
+	vars.ui.selectedAvatar = match
+	vars.placeholderMode = vars.settings.lastMethod == "placeholder"
+	vars.updatePlaceholderToggleVisual()
+	vars.updateRowVisuals(match)
+	vars.tryOnActive = true
+	vars.Status.Text = "[...] Restoring last avatar: " .. tostring(match.DisplayName or match.Name or match.Username or "avatar")
+	if vars.LocalPlayer.Character then
+		task.defer(function()
+			if vars.scriptAlive and vars.ui.selectedAvatar == match then vars.tryOnSelectedAvatarLocally() end
+		end)
+	end
+	return true
+end
+
+vars.updateMainShadow = function()
+	local pos = vars.Main.Position
+	local size = vars.Main.Size
+	local width = size.X.Offset
+	local height = size.Y.Offset
+	vars.MainShadowOuter.Size = UDim2.new(0, width + 14, 0, height + 14)
+	vars.MainShadowOuter.Position = UDim2.new(pos.X.Scale, pos.X.Offset - 7, pos.Y.Scale, pos.Y.Offset - 7)
+	vars.MainShadowInner.Size = UDim2.new(0, width + 8, 0, height + 8)
+	vars.MainShadowInner.Position = UDim2.new(pos.X.Scale, pos.X.Offset - 4, pos.Y.Scale, pos.Y.Offset - 4)
+end
+
+getgenv().__TiagoAvatarWearDrag = getgenv().__TiagoAvatarWearDrag or {dragging = false, start = nil, position = nil}
+
+
+
+vars.wire(vars.UserInputService.InputChanged, function(input)
+	if not vars.ui.selectingPlayer then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		vars.setPlayerSelectionHighlight(vars.getPlayerFromMouseTarget())
+	end
+end)
+
+vars.wire(vars.UserInputService.InputBegan, function(input, gameProcessed)
+	if vars.ui.selectingPlayer and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+		if gameProcessed and input.UserInputType == Enum.UserInputType.MouseButton1 then return end
+		local player
+		if input.UserInputType == Enum.UserInputType.Touch then
+			player = vars.getPlayerFromScreenPosition(input.Position)
+		else
+			player = vars.getPlayerFromMouseTarget()
+		end
+		if player then
+			vars.SaveClickedButton.Text = "SAVING..."
+			vars.SaveClickedButton.BackgroundColor3 = vars.COLORS.Surface3
+			vars.SaveClickedButton.Active = false
+			local ok, result = vars.savePlayerAvatar(player)
+			vars.stopPlayerSelection()
+			if ok then
+				local catalogOk, catalogName, catalogErr
+				if vars.IS_CATALOG_AVATAR_CREATOR then
+					catalogOk, catalogName, catalogErr = vars.saveAvatarToCatalogOutfit(result)
+				end
+				vars.loadSavedAvatars()
+				vars.populateAvatarList()
+				vars.SaveClickedButton.Text = (not vars.IS_CATALOG_AVATAR_CREATOR or catalogOk) and "SAVED!" or "LOCAL SAVED"
+				vars.SaveClickedButton.BackgroundColor3 = (not vars.IS_CATALOG_AVATAR_CREATOR or catalogOk) and vars.COLORS.Success or vars.COLORS.Danger
+				if vars.IS_CATALOG_AVATAR_CREATOR and catalogOk then
+					vars.Status.Text = "[FE] Saved @" .. tostring(player.Name) .. " to Saved Outfits as " .. tostring(catalogName)
+				elseif vars.IS_CATALOG_AVATAR_CREATOR then
+					vars.Status.Text = "[LOCAL] Saved @" .. tostring(player.Name) .. ", but CAC outfit save failed."
+					vars.showDiagnostics("CAC outfit save failed.", tostring(catalogErr))
+				else
+					vars.Status.Text = "[OK] Saved @" .. tostring(player.Name) .. " as " .. tostring(result.FileName)
+				end
+			else
+				vars.SaveClickedButton.Text = "FAILED"
+				vars.SaveClickedButton.BackgroundColor3 = vars.COLORS.Danger
+				vars.showDiagnostics("Failed to save " .. tostring(player.Name) .. ".", tostring(result))
+			end
+			task.delay(1.1, function()
+				if vars.SaveClickedButton and vars.SaveClickedButton.Parent then
+					vars.SaveClickedButton.Text = "SAVE OTHER"
+					vars.SaveClickedButton.BackgroundColor3 = vars.COLORS.Surface3
+					vars.SaveClickedButton.Active = true
+				end
+			end)
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.Touch then
+			vars.Status.Text = "No player found there. Tap a player to save them."
+			return
+		end
+		vars.stopPlayerSelection()
+		vars.Status.Text = "Player selection cancelled."
+		return
+	end
+end)
+
+vars.wire(vars.UserInputService.InputBegan, function(input)
+	if (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch)
+		and input.Position.X >= vars.TitleBar.AbsolutePosition.X
+		and input.Position.Y >= vars.TitleBar.AbsolutePosition.Y
+		and input.Position.X <= vars.TitleBar.AbsolutePosition.X + vars.TitleBar.AbsoluteSize.X
+		and input.Position.Y <= vars.TitleBar.AbsolutePosition.Y + vars.TitleBar.AbsoluteSize.Y then
+		getgenv().__TiagoAvatarWearDrag.dragging = true
+		getgenv().__TiagoAvatarWearDrag.start = input.Position
+		getgenv().__TiagoAvatarWearDrag.position = vars.Main.Position
+	end
+end)
+
+vars.wire(vars.UserInputService.InputChanged, function(input)
+	if not getgenv().__TiagoAvatarWearDrag.dragging then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		local scale = math.max(vars.UIScale.Scale, 0.0001)
+		local delta = input.Position - getgenv().__TiagoAvatarWearDrag.start
+		vars.Main.Position = UDim2.new(
+			getgenv().__TiagoAvatarWearDrag.position.X.Scale,
+			getgenv().__TiagoAvatarWearDrag.position.X.Offset + delta.X / scale,
+			getgenv().__TiagoAvatarWearDrag.position.Y.Scale,
+			getgenv().__TiagoAvatarWearDrag.position.Y.Offset + delta.Y / scale
+		)
+		vars.updateMainShadow()
+		vars.updateHoverPreviewPosition()
+	end
+end)
+
+vars.wire(vars.UserInputService.InputEnded, function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		getgenv().__TiagoAvatarWearDrag.dragging = false
+		getgenv().__TiagoAvatarWearDrag.start = nil
+		getgenv().__TiagoAvatarWearDrag.position = nil
+	end
+end)
+
+vars.wire(vars.UserInputService.TouchEnded, function()
+	getgenv().__TiagoAvatarWearDrag.dragging = false
+	getgenv().__TiagoAvatarWearDrag.start = nil
+	getgenv().__TiagoAvatarWearDrag.position = nil
+	if vars.ui.hoverButton then
+		vars.stopHoverPreview()
+	end
+end)
+
+vars.wire(vars.MinimizeButton.Activated, function()
+	vars.minimized = not vars.minimized
+	if vars.minimized then
+		vars.MinimizeIcon.Text = vars.BUILDER_ICONS.Maximize
+		vars.stopHoverPreview()
+		vars.Main.Size = UDim2.new(0, vars.minimizedWidth, 0, 44)
+		vars.SearchRow.Visible, vars.List.Visible, vars.SaveBar.Visible, vars.SettingsList.Visible = false, false, false, false
+		vars.SettingsButton.Visible = false
+		vars.Status.Visible, vars.ErrorPopup.Visible, vars.WearButton.Visible, vars.ConfirmOverlay.Visible = false, false, false, false
+	else
+		vars.MinimizeIcon.Text = vars.BUILDER_ICONS.Minimize
+		vars.Main.Size = UDim2.new(0, vars.mainWidth, 0, vars.savedMainHeight)
+		vars.Status.Visible, vars.WearButton.Visible = false, false
+		vars.updateSettingsPage()
+		if vars.currentConfirmAction then vars.ConfirmOverlay.Visible = true end
+	end
+	vars.updateMainShadow()
+end)
+
+vars.wire(vars.DestroyButton.Activated, function()
+	vars.showConfirmation("Unload and Destroy script?", function()
+		vars.stopLocalTryOn(false)
+		vars.cleanup()
+	end)
+end)
+
+if vars.LocalPlayer.Character then vars.bindCharacterLifecycle(vars.LocalPlayer.Character) end
+
+vars.loadSavedAvatars()
+vars.populateAvatarList()
+vars.restoreLastAvatar()
+if not vars.settings.showUIOnExecution then vars.setUIVisible(false) end
+task.defer(function()
+	if vars.scriptAlive and not vars.previewQueueRunning then task.spawn(vars.processPreviewQueue) end
+end)
+
+end)
+
+if not vars.success then
+    if vars.cleanup then pcall(vars.cleanup) end
+    error("Catalog Avatar : "..tostring(vars.err))
+end
+local stopped=false
+local destroying
+local function stop()
+    if destroying then destroying:Disconnect();destroying=nil end
+    if stopped then return end;stopped=true
+    if vars.scriptAlive and vars.cleanup then vars.cleanup() end
+end
+if vars.ScreenGui then destroying=vars.ScreenGui.Destroying:Connect(stop) end
+return stop
+
 end
 
 ]=====],"@TiagoCatalogAvatar.lua"))()}}
@@ -10631,7 +16148,7 @@ end
 	end
     local function renderDrag()
         local drag=activeDrag
-        if not drag or not drag.root.Parent then return end
+        if not drag or not drag.root.Parent or drag.root:GetAttribute("PositionLocked") then return end
         local delta=drag.latest-drag.start
         if delta.Magnitude>4 then View.suppressClick=os.clock()+.3 end
         local point=drag.origin+Vector2.new(delta.X,delta.Y)
@@ -10678,6 +16195,7 @@ end
         if commit then refreshInterfaceLayout() end
     end
     local function beginDrag(root,key,input)
+        if root:GetAttribute("PositionLocked") then return end
         if input.UserInputType~=Enum.UserInputType.MouseButton1 and input.UserInputType~=Enum.UserInputType.Touch then return end
         finishDrag(false)
         View.dockSnapRevision=(View.dockSnapRevision or 0)+1;View.dockSnapping=false
@@ -10701,6 +16219,7 @@ end
 	end
 	local grip=frame(dock,"DragGrip",UDim2.new(1,-12,0,14),UDim2.fromOffset(6,0),C.bg);grip.BackgroundTransparency=1
 	local line=frame(grip,"GripLine",UDim2.fromOffset(16,3),UDim2.new(.5,-8,0,6),C.muted,2);line.BackgroundTransparency=.45
+    Config.cancelInterfaceDrag=function() finishDrag(false) end
 	local headerDrag=frame(panelHeader,"DragHeader",UDim2.new(1,-72,0,38),UDim2.new(),C.bg);headerDrag.BackgroundTransparency=1;headerDrag.ZIndex=10
 	dragHandle(dock,grip,"dockPosition");dragHandle(dock,logoButton,"dockPosition");dragHandle(dock,dockTitle,"dockPosition");dragHandle(main,headerDrag,"panelPosition")
 	connect(UserInputService.InputChanged,updateDrag)
@@ -10822,7 +16341,7 @@ return function(ctx)
     local alive=true
     local M={version=9,orientation="Vertical"}
     local revision=0
-    local apiKey="rsc_live_DfXUdHcxxbbNpFSnKlLaN1S0QageBYFP"
+    local apiKey=""
     local credentialFile="Hub-private.json"
     local function validKey(value)
         return type(value)=="string" and #value>=16 and #value<=256 and value:match("^rsc_live_[%w_%-]+$")~=nil
@@ -13439,6 +18958,12 @@ return function(ctx)
         if not shell then return end
         local isDock=shell==dock
         local isSurface=isDock or shell==island
+        local flows={}
+        local function flow(object,seconds,properties)
+            local motion=TweenService:Create(object,TweenInfo.new(seconds,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),properties)
+            motions[#motions+1]=motion;flows[#flows+1]=motion
+            return motion
+        end
         shell.ClipsDescendants=true
         local surfaceName=isDock and "ObsidianDockLiquid" or "ObsidianIslandLiquid"
         local previous=shell:FindFirstChild("ObsidianLiquid") or (isSurface and shell.Parent:FindFirstChild(surfaceName))
@@ -13488,28 +19013,35 @@ return function(ctx)
             painting=true;shell.BackgroundTransparency=1;painting=false
             fitBounds()
         end
-        local image=make("ImageLabel",layer,"MetallicWaves",{Size=isSurface and UDim2.fromScale(1,1) or UDim2.fromScale(1.35,1.35),Position=isSurface and UDim2.new() or UDim2.fromScale(-.16,-.16),BackgroundTransparency=1,ImageTransparency=.04,ScaleType=Enum.ScaleType.Crop,ClipsDescendants=isSurface,ZIndex=0,Active=false})
+        local image=make("ImageLabel",layer,"MetallicWaves",{Size=UDim2.fromScale(1.4,1.4),Position=UDim2.fromScale(-.22,-.18),Rotation=isSurface and 0 or -1.5,BackgroundTransparency=1,ImageTransparency=.04,ScaleType=Enum.ScaleType.Crop,ClipsDescendants=false,ZIndex=0,Active=false})
         if content then image.ImageContent=content end
         -- Gradient ribbons remain visible when editable images are unavailable.
-        local ribbons=make("Frame",image,"FallbackWaves",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ClipsDescendants=isSurface,ZIndex=0,Visible=content==nil})
+        local ribbons=make("Frame",image,"FallbackWaves",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ClipsDescendants=false,ZIndex=0,Visible=content==nil})
         for i=1,9 do
             local band=make("Frame",ribbons,"Fold"..i,{Size=UDim2.fromScale(1.8,.14),Position=UDim2.fromScale(-.4,(i-1)/7-.15),Rotation=isSurface and 0 or -27+i*1.1,BackgroundColor3=Color3.fromRGB(85,85,91),BackgroundTransparency=.32,BorderSizePixel=0,ZIndex=0})
             rounded(band,90)
             make("UIGradient",band,"FoldShade",{Rotation=90,Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.47,.3),NumberSequenceKeypoint.new(.56,.85),NumberSequenceKeypoint.new(1,1)})})
+            if not content then flow(band,12+i*.9,{Position=band.Position+UDim2.fromScale(.025,math.sin(i)*.035),Rotation=band.Rotation+math.cos(i)*2.5}) end
         end
         local veil=make("Frame",layer,"Readability",{Size=UDim2.fromScale(1,1),BackgroundColor3=P.bg,BackgroundTransparency=.72,BorderSizePixel=0,ZIndex=0})
         make("UIGradient",veil,"ObsidianShade",{Color=ColorSequence.new(P.bg,P.elevated),Rotation=100,Transparency=NumberSequence.new(.12,.34)})
-        local motion
-        if isSurface then
-            local sheen=make("UIGradient",image,"MetallicSheen",{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(155,155,160)),ColorSequenceKeypoint.new(.5,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.fromRGB(175,175,180))}),Rotation=35,Offset=Vector2.new(-.35,0)})
-            motion=TweenService:Create(sheen,TweenInfo.new(24,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Offset=Vector2.new(.35,0)})
-        else
-            motion=TweenService:Create(image,TweenInfo.new(24,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Position=UDim2.fromScale(-.08,-.12),Rotation=3})
+        local sheen=make("UIGradient",image,"MetallicSheen",{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(145,145,151)),ColorSequenceKeypoint.new(.5,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.fromRGB(172,172,179))}),Rotation=35,Offset=Vector2.new(-.35,-.1)})
+        flow(sheen,13,{Offset=Vector2.new(.35,.1),Rotation=70})
+        flow(image,isSurface and 14 or 17,{Position=UDim2.fromScale(-.12,-.23),Rotation=isSurface and 0 or 2})
+        local function updateFlow()
+            local visible=gui.Enabled
+            local node=shell
+            while visible and node and node~=gui do
+                if node:IsA("GuiObject") and not node.Visible then visible=false end
+                node=node.Parent
+            end
+            for _,motion in ipairs(flows) do if visible then motion:Play() else motion:Pause() end end
+            layer:SetAttribute("Flowing",visible)
         end
-        motions[#motions+1]=motion;motion:Play()
-        connect(shell:GetPropertyChangedSignal("Visible"),function()
-            if shell.Visible then motion:Play() else motion:Pause() end
-        end)
+        layer:SetAttribute("Animated",true)
+        connect(shell:GetPropertyChangedSignal("Visible"),updateFlow)
+        connect(gui:GetPropertyChangedSignal("Enabled"),updateFlow)
+        updateFlow()
         return layer
     end
     local mainLayer=liquid(main)
@@ -13529,7 +19061,7 @@ return function(ctx)
             clearBackground()
         end
         connect(gui.Destroying,stop)
-        return {Stop=stop,Palette=P,DockLayer=dockLayer,IslandLayer=islandLayer,TextureMode=content and "EditableImage" or "Gradient ribbons"}
+        return {Stop=stop,Palette=P,MainLayer=mainLayer,DockLayer=dockLayer,IslandLayer=islandLayer,TextureMode=content and "EditableImage" or "Gradient ribbons"}
     end
     local stack=make("Frame",gui,"ObsidianToasts",{AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-20,1,-20),Size=UDim2.fromOffset(330,500),BackgroundTransparency=1,ZIndex=500,ClipsDescendants=false})
     make("UIListLayout",stack,"Stack",{Padding=UDim.new(0,10),SortOrder=Enum.SortOrder.LayoutOrder,VerticalAlignment=Enum.VerticalAlignment.Bottom,HorizontalAlignment=Enum.HorizontalAlignment.Right})
@@ -13833,10 +19365,17 @@ return function(ctx)
     local combat=ctx.pages.Aim:FindFirstChild("AimbotList",true) or ctx.pages.Aim:FindFirstChildWhichIsA("ScrollingFrame",true)
     assert(combat,"Combat scrolling container is unavailable")
     local status=card(movement,"ObsidianMovementStatus",52,190)
-    text(status,"Title","MOUVEMENT · TON EXPÉRIENCE",11,UDim2.fromOffset(12,5),UDim2.new(1,-24,0,20))
-    local statusText=text(status,"Status",messages.missing,10,UDim2.fromOffset(12,27),UDim2.new(1,-24,0,20),C.muted)
-    index(status,"Service de mouvement", "Main","spider spin serveur")
+    text(status,"Title","MOUVEMENT · LOCAL",11,UDim2.fromOffset(12,5),UDim2.new(1,-24,0,20))
+    local statusText=text(status,"Status","Mode local actif · prêt.",10,UDim2.fromOffset(12,27),UDim2.new(1,-24,0,20),C.muted)
+    index(status,"Service de mouvement", "Main","spider spin local")
     local buttons={}
+    local savedHumanoid,savedAutoRotate=nil,true
+    local function restoreRotate()
+        if savedHumanoid and savedHumanoid.Parent then
+            savedHumanoid.AutoRotate=savedAutoRotate
+        end
+        savedHumanoid=nil
+    end
     local function paint()
         for key,b in pairs(buttons) do
             local on=state[key]
@@ -13845,10 +19384,10 @@ return function(ctx)
     end
     local function setFeature(key,value)
         value=Config.boolean(value)
-        if value and not ready then notice("Serveur requis",messages.missing,5);paint();return end
         if state[key]==value then return end
         state[key]=value;dirty=true;paint()
-        notice(key=="climb" and "Spider / Wall Climb" or "Spin",value and "Activé dans ton expérience." or "Désactivé.",3)
+        if key=="spin" and not value then restoreRotate() end
+        notice(key=="climb" and "Spider / Wall Climb" or "Spin",value and "Activé." or "Désactivé.",3)
     end
     for i,spec in ipairs({{"climb","Spider / Wall Climb"},{"spin","Spin"}}) do
         local key,title=spec[1],spec[2]
@@ -13867,36 +19406,41 @@ return function(ctx)
         end)
         index(control.row,spec[2],"Main","mouvement vitesse")
     end
-    local function discover()
-        local folder=game:GetService("ReplicatedStorage"):FindFirstChild("TiagoObsidianService")
-        local endpoint=folder and folder:GetAttribute("Version")==1 and folder:FindFirstChild("Request")
-        if not endpoint or not endpoint:IsA("RemoteFunction") then return end
-        service=endpoint
-        invoke("hello",nil,function(result)
-            ready=result.ok==true and result.version==1
-            statusText.Text=ready and "Serveur connecté · contrôles disponibles." or messages[result.code] or messages.missing
-        end)
-    end
-    discover()
-    connect(game:GetService("ReplicatedStorage").ChildAdded,function(child) if child.Name=="TiagoObsidianService" then task.defer(discover) end end)
     connect(run.Heartbeat,function(dt)
-        elapsed+=dt
-        if busy or not ready or elapsed<((dirty or state.climb) and .2 or 1) then return end
-        elapsed=0
-        if not dirty and not state.climb and not state.spin then return end
-        busy=true;dirty=false
-        local humanoid=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        local direction=humanoid and humanoid.MoveDirection or Vector3.zero
-        invoke("movement",{climb=state.climb,spin=state.spin,climbSpeed=state.climbSpeed,spinSpeed=state.spinSpeed,direction=direction},function(result)
-            busy=false
-            if not result.ok then
-                ready=false;state.climb=false;state.spin=false;paint()
-                statusText.Text=messages[result.code] or messages.missing
-                notice("Mouvement interrompu",statusText.Text,5)
+        if not state.climb and not state.spin then return end
+        local character=player.Character
+        local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+        local root=character and character:FindFirstChild("HumanoidRootPart")
+        if not humanoid or not root or humanoid.Health<=0 or humanoid.Sit or root.Anchored then
+            restoreRotate()
+            return
+        end
+        if savedHumanoid~=humanoid then
+            restoreRotate()
+            savedHumanoid=humanoid
+            savedAutoRotate=humanoid.AutoRotate
+        end
+        if state.spin then
+            humanoid.AutoRotate=false
+            root.CFrame=root.CFrame*CFrame.Angles(0,math.rad(state.spinSpeed*10)*math.min(dt,.1),0)
+        else
+            humanoid.AutoRotate=savedAutoRotate
+        end
+        if state.climb and humanoid.MoveDirection.Magnitude>.1 then
+            local params=RaycastParams.new()
+            params.FilterType=Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances={character}
+            params.RespectCanCollide=true
+            local direction=humanoid.MoveDirection.Unit
+            local hit=workspace:Raycast(root.Position,direction*2.7,params)
+            if hit and math.abs(hit.Normal.Y)<.25 and direction:Dot(-hit.Normal)>.5 then
+                local velocity=root.AssemblyLinearVelocity
+                local y=velocity.Y+(state.climbSpeed-velocity.Y)*(1-math.exp(-14*math.min(dt,.1)))
+                root.AssemblyLinearVelocity=Vector3.new(velocity.X,y,velocity.Z)
             end
-        end)
+        end
     end)
-    connect(player.CharacterAdded,function() state.climb=false;state.spin=false;dirty=true;paint() end)
+    connect(player.CharacterAdded,function() restoreRotate();state.climb=false;state.spin=false;dirty=true;paint() end)
     -- This simulator delays two UI dots. It never changes physical replication.
     local demoOn,delayMs,demoKey,capturing=false,150,"None",false
     local demo=card(combat,"ObsidianLatencyPreview",110,210)
@@ -14014,14 +19558,1009 @@ end
 ]=====],"@ObsidianControls.lua"))()
         Config.obsidian_controls=install({Config=Config,C=C,gui=gui,main=main,pages=pages,profileList=profileList,make=make,text=text,press=press,slider=slider,openPage=function(name) selectTab(name,table.find(tabNames,name)) end})
     end
+    do
+        local install=assert(loadstring([=====[
+-- Client interface only: local privacy, navigation and window presentation.
+return function(ctx)
+    local Config,C,gui,main,View=ctx.Config,ctx.C,ctx.gui,ctx.main,ctx.View
+    local input=ctx.input or game:GetService("UserInputService")
+    local Tween=game:GetService("TweenService")
+    local player=ctx.player or game:GetService("Players").LocalPlayer
+    local home,settings,header=ctx.homeList,ctx.settings,ctx.header
+    local alive,streamer,photo,locked,radialEnabled=true,false,false,false,true
+    local jobs,privacyJobs,motions={},{},{}
+    local textState,boxState,imageState,privacySeen={},{},{},{}
+    local photoState={}
+    local oldBlocked=Config.shortcutBlocked
+    local customize,radial,radialOpen,hovered,radialEditor,startupPrompt
+    local startupPending=true
+    local cursorController
+    local function connect(signal,fn,list)
+        local c=signal:Connect(fn);table.insert(list or jobs,c);return c
+    end
+    local function make(class,parent,name,props)
+        local o=Instance.new(class);o.Name=name;o:SetAttribute("ObsidianManaged",true)
+        for key,value in pairs(props or {}) do o[key]=value end
+        o.Parent=parent;return o
+    end
+    local function corner(o,r) make("UICorner",o,"Corner",{CornerRadius=UDim.new(0,r)}) end
+    local function edge(o) make("UIStroke",o,"Border",{Color=C.line,Thickness=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border}) end
+    local function animate(o,seconds,props)
+        local t=Tween:Create(o,TweenInfo.new(seconds/math.max(.5,Config.motionSpeed or 1),Enum.EasingStyle.Quint,Enum.EasingDirection.Out),props)
+        motions[#motions+1]=t;t:Play()
+        t.Completed:Once(function() local i=table.find(motions,t);if i then table.remove(motions,i) end end)
+        return t
+    end
+    local function label(parent,name,value,size,pos,dim,color)
+        return make("TextLabel",parent,name,{Text=value,Font=Enum.Font.GothamMedium,TextSize=size or 12,TextColor3=color or C.text,BackgroundTransparency=1,Position=pos or UDim2.new(),Size=dim or UDim2.new(1,0,0,22),TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd})
+    end
+    local function button(parent,name,value,pos,size,fn)
+        local b=make("TextButton",parent,name,{Text=value,Position=pos or UDim2.new(),Size=size or UDim2.new(1,0,0,32),Font=Enum.Font.GothamMedium,TextSize=11,TextColor3=C.text,BackgroundColor3=C.surface,BorderSizePixel=0,AutoButtonColor=false})
+        corner(b,6)
+        connect(b.MouseEnter,function() if alive then b.BackgroundColor3=C.hover end end)
+        connect(b.MouseLeave,function() if alive then b.BackgroundColor3=C.surface end end)
+        if fn then connect(b.Activated,function() if alive then fn() end end) end
+        return b
+    end
+    local function card(parent,name,height,order)
+        local f=make("Frame",parent,name,{Size=UDim2.new(1,-6,0,height),LayoutOrder=order,BackgroundColor3=C.surface,BorderSizePixel=0,ClipsDescendants=true})
+        corner(f,8);edge(f);return f
+    end
+    local function ownedRoots()
+        local roots={gui}
+        local pg=player:FindFirstChildOfClass("PlayerGui")
+        local extra=pg and pg:FindFirstChild("TiagoCatalogAvatar")
+        if extra then roots[#roots+1]=extra end
+        return roots
+    end
+    local tokens={}
+    local function addToken(value,replacement,word)
+        value=tostring(value or "")
+        if value~="" then tokens[#tokens+1]={value=value,replacement=replacement,word=word} end
+    end
+    addToken(Config.originalChatName or player.Name,"Joueur",true)
+    addToken(Config.originalChatDisplayName or player.DisplayName,"Joueur",true)
+    addToken(player.UserId,"******",true)
+    addToken(game.JobId,"[serveur masque]",false)
+    table.sort(tokens,function(a,b) return #a.value>#b.value end)
+    local function masked(text)
+        local out,pos={},1
+        while pos<=#text do
+            local bestFirst,bestLast,best
+            for _,token in ipairs(tokens) do
+                local start=pos
+                while start<=#text do
+                    local first,last=text:find(token.value,start,true)
+                    if not first then break end
+                    local left,right=text:sub(first-1,first-1),text:sub(last+1,last+1)
+                    if not token.word or not left:match("[%w_]") and not right:match("[%w_]") then
+                        if not bestFirst or first<bestFirst or first==bestFirst and last>bestLast then bestFirst,bestLast,best=first,last,token end
+                        break
+                    end
+                    start=last+1
+                end
+            end
+            if not bestFirst then out[#out+1]=text:sub(pos);break end
+            out[#out+1]=text:sub(pos,bestFirst-1);out[#out+1]=best.replacement;pos=bestLast+1
+        end
+        return table.concat(out)
+    end
+    local function privateText(o,text)
+        local name=o.Name:lower()
+        return #text>40000 or text:find("rsc_live_",1,true)~=nil or name:find("apikey",1,true)~=nil
+            or name:find("credential",1,true)~=nil or name:find("configjson",1,true)~=nil
+            or name:find("tokeninput",1,true)~=nil
+    end
+    local painting=false
+    local function paintPrivacy(o)
+        if not alive or not streamer or painting or not o.Parent or o:GetAttribute("StreamerDecoration") then return end
+        if o:IsA("TextBox") then
+            local state=boxState[o]
+            local needs=privateText(o,o.Text) or masked(o.Text)~=o.Text
+            if needs and not state then
+                painting=true
+                local cover=label(o,"StreamerMask","[masque]",o.TextSize,UDim2.new(),UDim2.fromScale(1,1),C.muted)
+                cover:SetAttribute("StreamerDecoration",true);cover.ZIndex=o.ZIndex+3
+                painting=false
+                state={alpha=o.TextTransparency,editable=o.TextEditable,cover=cover};boxState[o]=state
+                if o:IsFocused() then o:ReleaseFocus() end
+            end
+            if state then
+                painting=true
+                o.TextTransparency=needs and 1 or state.alpha;o.TextEditable=not needs and state.editable
+                state.cover.Visible=needs;painting=false
+            end
+        elseif o:IsA("TextLabel") or o:IsA("TextButton") then
+            local state=textState[o]
+            local original=state and o.Text==state.replacement and state.original or o.Text
+            local replacement=privateText(o,original) and "[contenu masque]" or masked(original)
+            if replacement~=original or state then
+                textState[o]={original=original,replacement=replacement}
+                if o.Text~=replacement then painting=true;o.Text=replacement;painting=false end
+            end
+        elseif o:IsA("ImageLabel") or o:IsA("ImageButton") then
+            local own=o.Image:find("id="..player.UserId.."&",1,true)~=nil
+            local state=imageState[o]
+            if own and not state then state={alpha=o.ImageTransparency};imageState[o]=state end
+            if state then painting=true;o.ImageTransparency=own and 1 or state.alpha;painting=false end
+        end
+    end
+    local function watchPrivacy(o)
+        if privacySeen[o] or o:GetAttribute("StreamerDecoration") then return end
+        local owned={}
+        local function track(signal,fn)
+            owned[#owned+1]=connect(signal,fn,privacyJobs)
+        end
+        if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
+            privacySeen[o]=true
+            track(o:GetPropertyChangedSignal("Text"),function() paintPrivacy(o) end)
+        elseif o:IsA("ImageLabel") or o:IsA("ImageButton") then
+            privacySeen[o]=true
+            track(o:GetPropertyChangedSignal("Image"),function() paintPrivacy(o) end)
+            track(o:GetPropertyChangedSignal("ImageTransparency"),function() paintPrivacy(o) end)
+        else return end
+        track(o.Destroying,function()
+            privacySeen[o]=nil;textState[o]=nil;imageState[o]=nil;boxState[o]=nil
+            for _,c in ipairs(owned) do c:Disconnect();local i=table.find(privacyJobs,c);if i then table.remove(privacyJobs,i) end end
+        end)
+        paintPrivacy(o)
+    end
+    local function privacyRoot(root)
+        for _,o in ipairs(root:GetDescendants()) do watchPrivacy(o) end
+        connect(root.DescendantAdded,function(o) if streamer then watchPrivacy(o) end end,privacyJobs)
+    end
+    local function restorePrivacy()
+        for _,c in ipairs(privacyJobs) do c:Disconnect() end;table.clear(privacyJobs)
+        painting=true
+        for o,state in pairs(textState) do if o.Parent and o.Text==state.replacement then o.Text=state.original end end
+        for o,state in pairs(boxState) do if o.Parent then o.TextTransparency=state.alpha;o.TextEditable=state.editable end;if state.cover.Parent then state.cover:Destroy() end end
+        for o,state in pairs(imageState) do if o.Parent then o.ImageTransparency=state.alpha end end
+        painting=false;textState={};boxState={};imageState={};privacySeen={}
+    end
+    local settingButtons={}
+    local function paintSettings()
+        if settingButtons.streamer then settingButtons.streamer.Text=streamer and "ON" or "OFF" end
+        if settingButtons.photo then settingButtons.photo.Text=photo and "QUITTER" or "ACTIVER" end
+        if settingButtons.radial then settingButtons.radial.Text=startupPending and "CHOISIR" or radialEnabled and "ON" or "OFF" end
+    end
+    local function setStreamer(value)
+        streamer=Config.boolean(value);restorePrivacy()
+        if streamer then for _,root in ipairs(ownedRoots()) do privacyRoot(root) end end
+        gui:SetAttribute("StreamerMode",streamer);paintSettings()
+    end
+    local pg=player:FindFirstChildOfClass("PlayerGui")
+    if pg then connect(pg.ChildAdded,function(root)
+        if root.Name=="TiagoCatalogAvatar" then
+            if streamer then privacyRoot(root) end
+            if photo then photoState[root]=root.Enabled;root.Enabled=false end
+        end
+    end) end
+    local function closeRadial()
+        radialOpen=false;hovered=nil
+        if radial then radial.Visible=false end
+        if cursorController then cursorController.SetWheel(false) end
+        gui:SetAttribute("RadialOpen",false)
+    end
+    local function setRadialEnabled(value,fromConfig)
+        radialEnabled=Config.boolean(value)
+        if not radialEnabled then closeRadial() end
+        if not fromConfig then
+            startupPending=false
+            if startupPrompt then startupPrompt.Visible=false end
+            gui:SetAttribute("RadialStartupModal",false)
+        end
+        gui:SetAttribute("RadialMenuEnabled",radialEnabled and not startupPending)
+        paintSettings()
+    end
+    local function setPhoto(value)
+        value=Config.boolean(value);if value==photo then return end
+        photo=value;closeRadial()
+        if customize then customize.Visible=false end
+        if radialEditor then radialEditor.Visible=false end
+        if Config.cancelInterfaceDrag then Config.cancelInterfaceDrag() end
+        if photo then
+            for _,root in ipairs(ownedRoots()) do photoState[root]=root.Enabled;root.Enabled=false end
+        else
+            for root,enabled in pairs(photoState) do if root.Parent then root.Enabled=enabled end end
+            photoState={}
+        end
+        gui:SetAttribute("PhotoMode",photo);paintSettings()
+    end
+    local lockButton=button(header,"PositionLock","LIBRE",UDim2.new(1,-112,0,7),UDim2.fromOffset(48,24))
+    lockButton.ZIndex=22;lockButton.TextSize=9
+    local title=header:FindFirstChild("PanelTitle")
+    if title then title.Size=UDim2.new(1,-132,0,38) end
+    local dragHeader=header:FindFirstChild("DragHeader")
+    if dragHeader then dragHeader.Size=UDim2.new(1,-128,0,38) end
+    local function setLock(value)
+        value=Config.boolean(value)
+        if value and not locked then
+            if Config.cancelInterfaceDrag then Config.cancelInterfaceDrag() end
+            local size=gui.AbsoluteSize
+            local pos=main.AbsolutePosition-gui.AbsolutePosition+main.AbsoluteSize*main.AnchorPoint
+            if size.X>0 and size.Y>0 then View.panelPosition=Vector2.new(pos.X/size.X,pos.Y/size.Y) end
+        end
+        locked=value;main:SetAttribute("PositionLocked",locked)
+        lockButton.Text=locked and "FIXE" or "LIBRE"
+        lockButton.TextColor3=locked and C.accent or C.muted
+        lockButton:SetAttribute("Selected",locked)
+    end
+    connect(lockButton.Activated,function() setLock(not locked) end)
+    local definitions={
+        {id="Home",title="Accueil"},{id="Profil",title="Profil"},{id="Main",title="Personnage"},
+        {id="Player",title="Joueurs"},{id="Music",title="Musique"},{id="Menu",title="Reglages"},
+        {id="Photo",title="Mode photo"},{id="Streamer",title="Streamer"},
+    }
+    local byId={};for _,item in ipairs(definitions) do byId[item.id]=item end
+    local function navigate(id)
+        if id=="Photo" then setPhoto(not photo)
+        elseif id=="Streamer" then setStreamer(not streamer)
+        else ctx.openPage(id) end
+    end
+    local homeOrder={"Welcome","SessionMetrics","PinnedActions","QuickAccess","Activity","MenuHint"}
+    local homeHidden={}
+    local pins={"Profil","Main","Music","Menu"}
+    local pinCard=card(home,"PinnedActions",130,3)
+    label(pinCard,"Title","Mes raccourcis",12,UDim2.fromOffset(14,9),UDim2.new(1,-28,0,22))
+    local pinGrid=make("Frame",pinCard,"Buttons",{Position=UDim2.fromOffset(12,40),Size=UDim2.new(1,-24,0,80),BackgroundTransparency=1})
+    make("UIGridLayout",pinGrid,"Flow",{CellSize=UDim2.new(.5,-4,0,32),CellPadding=UDim2.fromOffset(8,8),SortOrder=Enum.SortOrder.LayoutOrder})
+    local emptyPins=label(pinCard,"Empty","Ajoute des raccourcis avec Personnaliser.",10,UDim2.fromOffset(14,40),UDim2.new(1,-28,0,28),C.muted)
+    local cards={};for _,id in ipairs(homeOrder) do local row=home:FindFirstChild(id);if row then cards[id]=row end end
+    local cardTitles={Welcome="Bienvenue",SessionMetrics="Statistiques et pauses",PinnedActions="Mes raccourcis",QuickAccess="Accès rapide",Activity="Activité",MenuHint="Aide clavier"}
+    local customRows,pinRows,pinButtons={},{},{}
+    local emptyHome=label(home,"EmptyHome","Aucune carte visible. Utilise « Personnaliser » pour en afficher.",12,UDim2.new(),UDim2.new(1,-12,0,64),C.secondary)
+    emptyHome.TextWrapped=true
+    emptyHome.TextTruncate=Enum.TextTruncate.None
+    emptyHome.TextXAlignment=Enum.TextXAlignment.Center
+    emptyHome.LayoutOrder=20
+    local function applyHome()
+        local anyVisible=false
+        for i,id in ipairs(homeOrder) do
+            if cards[id] and not homeHidden[id] then anyVisible=true end
+            if cards[id] then cards[id].LayoutOrder=i;cards[id].Visible=not homeHidden[id] end
+            local row=customRows[id]
+            if row then row.root.LayoutOrder=i;row.toggle.Text=homeHidden[id] and "MASQUÉ" or "VISIBLE" end
+        end
+        emptyHome.Visible=not anyVisible
+        for _,b in pairs(pinButtons) do b.Visible=false end
+        for i,id in ipairs(pins) do
+            local b=pinButtons[id]
+            if not b then b=button(pinGrid,"Pin_"..id,byId[id].title,UDim2.new(),UDim2.fromOffset(100,32),function() navigate(id) end);pinButtons[id]=b end
+            b.LayoutOrder=i;b.Visible=true
+        end
+        emptyPins.Visible=#pins==0;pinGrid.Visible=#pins>0
+        pinCard.Size=UDim2.new(1,-6,0,#pins==0 and 80 or 48+math.ceil(#pins/2)*40)
+        pinGrid.Size=UDim2.new(1,-24,0,math.ceil(#pins/2)*40)
+        for id,b in pairs(pinRows) do b.Text=(table.find(pins,id) and "-  " or "+  ")..byId[id].title end
+    end
+    local defaultCards,defaultPins=table.clone(homeOrder),table.clone(pins)
+    local function reorder(id,step)
+        local i=table.find(homeOrder,id);local j=i and i+step
+        if i and j>=1 and j<=#homeOrder then homeOrder[i],homeOrder[j]=homeOrder[j],homeOrder[i];applyHome() end
+    end
+    customize=make("Frame",gui,"HomeCustomizer",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(),BackgroundTransparency=.4,Visible=false,ZIndex=350,Active=true})
+    local customPanel=make("Frame",customize,"Panel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(400,464),BackgroundColor3=C.bg,BorderSizePixel=0,ZIndex=351})
+    corner(customPanel,10);edge(customPanel)
+    local customScale=make("UIScale",customPanel,"Fit",{Scale=1})
+    connect(customize:GetPropertyChangedSignal("Visible"),function() gui:SetAttribute("PersonalizationModal",customize.Visible) end)
+    label(customPanel,"Title","Personnaliser l’accueil",16,UDim2.fromOffset(14,8),UDim2.new(1,-154,0,28)).ZIndex=352
+    do
+        local undo
+        local resetHome=button(customPanel,"ResetHome","Réinitialiser",UDim2.new(1,-142,0,8),UDim2.fromOffset(94,27))
+        resetHome.ZIndex=353
+        local function forget()
+            undo=nil
+            resetHome.Text="Réinitialiser"
+        end
+        connect(resetHome.Activated,function()
+            if undo then
+                homeOrder,homeHidden,pins=undo.order,undo.hidden,undo.pins
+                forget()
+            else
+                undo={order=table.clone(homeOrder),hidden=table.clone(homeHidden),pins=table.clone(pins)}
+                homeOrder,homeHidden,pins=table.clone(defaultCards),{},table.clone(defaultPins)
+                resetHome.Text="Annuler"
+            end
+            applyHome()
+        end)
+        connect(customize:GetPropertyChangedSignal("Visible"),function()
+            if not customize.Visible then forget() end
+        end)
+    end
+    button(customPanel,"Close","x",UDim2.new(1,-40,0,8),UDim2.fromOffset(26,26),function() customize.Visible=false end).ZIndex=353
+    local cardsList=make("ScrollingFrame",customPanel,"Cards",{Position=UDim2.fromOffset(12,46),Size=UDim2.new(1,-24,0,258),CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=2,BackgroundTransparency=1,BorderSizePixel=0,ZIndex=352})
+    make("UIListLayout",cardsList,"Flow",{Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder})
+    for _,id in ipairs(homeOrder) do
+        local row=card(cardsList,"Card_"..id,36,0);row.ZIndex=352
+        label(row,"Title",cardTitles[id],11,UDim2.fromOffset(10,0),UDim2.new(1,-164,1,0)).ZIndex=353
+        local toggle=button(row,"Toggle","VISIBLE",UDim2.new(1,-146,0,4),UDim2.fromOffset(76,28),function() homeHidden[id]=not homeHidden[id];applyHome() end);toggle.ZIndex=353
+        button(row,"Up","^",UDim2.new(1,-66,0,4),UDim2.fromOffset(28,28),function() reorder(id,-1) end).ZIndex=353
+        button(row,"Down","v",UDim2.new(1,-34,0,4),UDim2.fromOffset(28,28),function() reorder(id,1) end).ZIndex=353
+        customRows[id]={root=row,toggle=toggle}
+    end
+    label(customPanel,"PinsTitle","Épingler ou retirer des raccourcis",11,UDim2.fromOffset(14,310),UDim2.new(1,-28,0,24),C.secondary or C.text).ZIndex=352
+    local choices=make("Frame",customPanel,"Pins",{Position=UDim2.fromOffset(12,342),Size=UDim2.new(1,-24,0,112),BackgroundTransparency=1,ZIndex=352})
+    make("UIGridLayout",choices,"Flow",{CellSize=UDim2.new(.5,-4,0,24),CellPadding=UDim2.fromOffset(8,4)})
+    for _,item in ipairs(definitions) do
+        pinRows[item.id]=button(choices,"Choice_"..item.id,item.title,UDim2.new(),UDim2.fromOffset(100,24),function()
+            local index=table.find(pins,item.id)
+            if index then table.remove(pins,index) else pins[#pins+1]=item.id end
+            applyHome()
+        end)
+        pinRows[item.id].ZIndex=353
+    end
+    local function openCustomizer()
+        if photo then return end
+        closeRadial();if radialEditor then radialEditor.Visible=false end;customize.Visible=true
+    end
+    local customizeHome=button(home,"CustomizeHome","Personnaliser l’accueil",UDim2.new(),UDim2.new(1,-6,0,34),openCustomizer)
+    customizeHome.LayoutOrder=-30
+    -- Fixed geometry; only the selected sector changes while the mouse moves.
+    local radialChoices,choiceById={},{}
+    local function addChoice(id,title,run,state)
+        local item={id=id,title=title,run=run,state=state}
+        radialChoices[#radialChoices+1]=item;choiceById[id]=item
+    end
+    addChoice("None","Case vide",function() end)
+    for _,item in ipairs(definitions) do addChoice(item.id,item.title,function() navigate(item.id) end) end
+    for id,action in pairs(Config.shortcutActions or {}) do
+        local binding=Config.bindings and Config.bindings[id]
+        local function active()
+            if id=="Fly" or id=="Float" then
+                local movement=Config.bindings and Config.bindings["personal.movement.mode"]
+                return movement and movement.get()==id or false
+            elseif id=="Freecam" then
+                local camera=Config.bindings and Config.bindings["personal.freecam"]
+                return camera and camera.get() or false
+            elseif binding then local value=binding.get();if type(value)=="boolean" then return value end end
+        end
+        addChoice("Action:"..id,action.title,action.run,active)
+    end
+    table.sort(radialChoices,function(a,b) return a.title:lower()<b.title:lower() end)
+    local slots={choiceById["Action:Fly"] and "Action:Fly" or "Home","Main","Profil","Menu","Photo","Streamer","Player","Music"}
+    local directions={"Haut","Haut droite","Droite","Bas droite","Bas","Bas gauche","Gauche","Haut gauche"}
+    radial=make("CanvasGroup",gui,"AltRadial",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(),BackgroundTransparency=.62,Visible=false,ZIndex=380,Active=true})
+    make("TextButton",radial,"InputShield",{Size=UDim2.fromScale(1,1),Text="",BackgroundTransparency=1,AutoButtonColor=false,Modal=false,ZIndex=380})
+    local wheel=make("Frame",radial,"Wheel",{Size=UDim2.fromOffset(336,336),AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),BackgroundTransparency=1,ZIndex=381})
+    local wheelScale=make("UIScale",wheel,"Fit",{Scale=1})
+    local center=label(wheel,"Selection","ALT",14,UDim2.fromOffset(110,126),UDim2.fromOffset(116,24));center.TextXAlignment=Enum.TextXAlignment.Center;center.ZIndex=384
+    local instruction=label(wheel,"Instruction","Relache pour valider",9,UDim2.fromOffset(96,184),UDim2.fromOffset(144,20),C.muted);instruction.TextXAlignment=Enum.TextXAlignment.Center;instruction.ZIndex=384
+    local pointer=make("Frame",wheel,"DirectionPointer",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(168,168),Size=UDim2.fromOffset(14,14),BackgroundColor3=C.accent,BorderSizePixel=0,ZIndex=387});corner(pointer,7)
+    make("UIStroke",pointer,"Contrast",{Color=C.bg,Thickness=2,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+    local halo=make("Frame",pointer,"Halo",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(30,30),BackgroundTransparency=1,BorderSizePixel=0,ZIndex=386});corner(halo,15)
+    make("UIStroke",halo,"Ring",{Color=C.accent,Thickness=1,Transparency=.2,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+    local dot=make("Frame",pointer,"Center",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(4,4),BackgroundColor3=C.bg,BorderSizePixel=0,ZIndex=388});corner(dot,2)
+    local sectors,editorSlots={},{}
+    local selected,radialVector=nil,Vector2.zero
+    local function paintWheel()
+        for i,sector in ipairs(sectors) do
+            local chosen=selected==i
+            for _,part in ipairs(sector.parts) do part.BackgroundColor3=chosen and C.accent or C.surface end
+            local action=choiceById[slots[i]]
+            sector.title.Text=action.title;sector.title.TextColor3=chosen and C.bg or C.text
+            local ok,on=false,nil
+            if action.state then ok,on=pcall(action.state) end
+            sector.status.Text=ok and type(on)=="boolean" and (on and "ON" or "OFF") or ""
+            sector.status.TextColor3=chosen and C.bg or C.muted
+            if editorSlots[i] then editorSlots[i].Text=directions[i].." : "..action.title end
+        end
+        hovered=selected and slots[selected] or nil
+        center.Text=hovered and choiceById[hovered].title or "ALT"
+        instruction.Text=hovered=="None" and "Case vide" or selected and "Relache pour valider" or "Bouge pour choisir"
+    end
+    for i=1,8 do
+        local angle=-math.pi/2+(i-1)*math.pi/4
+        local parts={}
+        for j=1,16 do
+            local a=angle+math.rad(-18.5+(j-.5)*37/16)
+            parts[j]=make("Frame",wheel,"Sector_"..i.."_"..j,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(168+math.cos(a)*110,168+math.sin(a)*110),Size=UDim2.fromOffset(6.6,78),Rotation=math.deg(a)+90,BackgroundColor3=C.surface,BorderSizePixel=0,ZIndex=381})
+        end
+        local title=label(wheel,"SectorTitle_"..i,"",11,UDim2.fromOffset(168+math.cos(angle)*111-40,168+math.sin(angle)*111-16),UDim2.fromOffset(80,24));title.TextXAlignment=Enum.TextXAlignment.Center;title.TextWrapped=true;title.ZIndex=383
+        local status=label(wheel,"SectorState_"..i,"",8,title.Position+UDim2.fromOffset(0,21),UDim2.fromOffset(80,13),C.muted);status.TextXAlignment=Enum.TextXAlignment.Center;status.ZIndex=383
+        sectors[i]={parts=parts,title=title,status=status}
+    end
+    local function selectDirection(delta)
+        if not radialOpen then return end
+        radialVector+=delta/math.max(.25,wheelScale.Scale)
+        if radialVector.Magnitude>126 then radialVector=radialVector.Unit*126 end
+        pointer.Position=UDim2.fromOffset(168+radialVector.X,168+radialVector.Y)
+        local nextSector
+        if radialVector.Magnitude>=18 then nextSector=math.floor(((math.atan2(radialVector.Y,radialVector.X)+math.pi/2+math.pi/8)%(2*math.pi))/(math.pi/4))+1 end
+        if nextSector~=selected then selected=nextSector;paintWheel() end
+    end
+    local function activateChoice(id)
+        local choice=choiceById[id]
+        if not choice or id=="None" then return end
+        local ok=pcall(choice.run)
+        if not ok and Config.notify then Config.notify("Action indisponible : "..choice.title,"error") end
+    end
+    radialEditor=make("Frame",gui,"RadialCustomizer",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(),BackgroundTransparency=.4,Visible=false,ZIndex=360,Active=true})
+    local editor=make("Frame",radialEditor,"Panel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(520,420),BackgroundColor3=C.bg,BorderSizePixel=0,ZIndex=361});corner(editor,10);edge(editor)
+    local editorScale=make("UIScale",editor,"Fit",{Scale=1})
+    label(editor,"Title","Personnaliser la roulette Alt",16,UDim2.fromOffset(14,8),UDim2.new(1,-60,0,28)).ZIndex=362
+    label(editor,"Hint","Choisis une direction, puis une action du menu.",10,UDim2.fromOffset(14,38),UDim2.new(1,-28,0,22),C.muted).ZIndex=362
+    button(editor,"Close","x",UDim2.new(1,-40,0,8),UDim2.fromOffset(26,26),function() radialEditor.Visible=false end).ZIndex=363
+    local editingSlot=1
+    local function paintEditor()
+        for i,b in ipairs(editorSlots) do b.BackgroundColor3=i==editingSlot and C.hover or C.surface;b.TextColor3=i==editingSlot and C.accent or C.muted end
+    end
+    for i=1,8 do
+        local b=button(editor,"Slot_"..i,"",UDim2.fromOffset(12,72+(i-1)*40),UDim2.fromOffset(208,34),function() editingSlot=i;paintEditor() end)
+        b.ZIndex=363;b.TextTruncate=Enum.TextTruncate.AtEnd;editorSlots[i]=b
+    end
+    local filter=make("TextBox",editor,"Filter",{Position=UDim2.fromOffset(232,72),Size=UDim2.new(1,-244,0,30),Text="",PlaceholderText="Rechercher : Fly, Noclip...",ClearTextOnFocus=false,Font=Enum.Font.GothamMedium,TextSize=11,TextColor3=C.text,PlaceholderColor3=C.muted,BackgroundColor3=C.surface,BorderSizePixel=0,ZIndex=363});corner(filter,6)
+    local choices=make("ScrollingFrame",editor,"Actions",{Position=UDim2.fromOffset(232,110),Size=UDim2.new(1,-244,1,-122),CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=2,BackgroundTransparency=1,BorderSizePixel=0,ZIndex=362})
+    make("UIListLayout",choices,"Flow",{Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder})
+    local choiceRows={}
+    for i,item in ipairs(radialChoices) do
+        local b=button(choices,"Choice_"..item.id,item.title,UDim2.new(),UDim2.new(1,-4,0,30),function() slots[editingSlot]=item.id;paintWheel() end)
+        b.ZIndex=363;b.LayoutOrder=i;b.TextTruncate=Enum.TextTruncate.AtEnd;choiceRows[#choiceRows+1]={button=b,title=item.title:lower()}
+    end
+    connect(filter:GetPropertyChangedSignal("Text"),function()
+        local query=filter.Text:lower();choices.CanvasPosition=Vector2.zero
+        for _,item in ipairs(choiceRows) do item.button.Visible=query=="" or item.title:find(query,1,true)~=nil end
+    end)
+    connect(radialEditor:GetPropertyChangedSignal("Visible"),function() gui:SetAttribute("RadialCustomizationModal",radialEditor.Visible) end)
+    local function openRadialEditor()
+        if photo then return end
+        closeRadial();customize.Visible=false;radialEditor.Visible=true;paintEditor();paintWheel()
+    end
+    startupPrompt=make("CanvasGroup",gui,"RadialStartupPrompt",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(),BackgroundTransparency=.45,GroupTransparency=1,Visible=false,ZIndex=430,Active=true})
+    make("TextButton",startupPrompt,"InputShield",{Size=UDim2.fromScale(1,1),Text="",BackgroundTransparency=1,AutoButtonColor=false,Modal=false,ZIndex=430})
+    local startupPanel=make("Frame",startupPrompt,"Panel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(420,220),BackgroundColor3=C.surface,BorderSizePixel=0,ZIndex=431});corner(startupPanel,12);edge(startupPanel)
+    local startupScale=make("UIScale",startupPanel,"Fit",{Scale=1})
+    label(startupPanel,"Eyebrow","RACCOURCIS RAPIDES",10,UDim2.fromOffset(24,16),UDim2.new(1,-48,0,22),C.muted).ZIndex=432
+    label(startupPanel,"Title","Activer la roulette Alt ?",19,UDim2.fromOffset(24,44),UDim2.new(1,-48,0,30)).ZIndex=432
+    local explanation=label(startupPanel,"Description","Maintiens Alt, bouge dans une direction et relache pour lancer l'action. Tu peux modifier ce choix dans les parametres.",12,UDim2.fromOffset(24,84),UDim2.new(1,-48,0,64),C.secondary or C.text);explanation.TextWrapped=true;explanation.TextTruncate=Enum.TextTruncate.None;explanation.TextYAlignment=Enum.TextYAlignment.Top;explanation.ZIndex=432
+    local yes=button(startupPanel,"Enable","ACTIVER",UDim2.fromOffset(24,166),UDim2.fromOffset(180,34),function() setRadialEnabled(true) end);yes.ZIndex=433
+    local no=button(startupPanel,"Disable","DESACTIVER",UDim2.fromOffset(216,166),UDim2.fromOffset(180,34),function() setRadialEnabled(false) end);no.ZIndex=433
+    yes.TextColor3=C.accent;edge(yes)
+    local function openRadial()
+        if startupPending or radialOpen or not radialEnabled or photo or not gui.Enabled or customize.Visible or radialEditor.Visible or input:GetFocusedTextBox() or Config.shortcutCapturing then return end
+        if oldBlocked and oldBlocked() then return end
+        radialOpen=true;selected=nil;radialVector=Vector2.zero;pointer.Position=UDim2.fromOffset(168,168)
+        paintWheel();radial.Visible=true;radial.GroupTransparency=1
+        if cursorController then cursorController.SetWheel(true) end
+        gui:SetAttribute("RadialOpen",true);animate(radial,.16,{GroupTransparency=0})
+    end
+    local held={}
+    connect(input.InputBegan,function(event,processed)
+        if event.KeyCode==Enum.KeyCode.Escape then
+            if startupPending then setRadialEnabled(false) end
+            if photo then setPhoto(false) end
+            closeRadial();customize.Visible=false;radialEditor.Visible=false;return
+        end
+        if startupPending or processed or input:GetFocusedTextBox() or Config.shortcutCapturing or os.clock()<(Config.shortcutCaptureUntil or 0) then return end
+        if event.KeyCode==Enum.KeyCode.F6 then setPhoto(not photo);return end
+        if event.KeyCode==Enum.KeyCode.LeftAlt or event.KeyCode==Enum.KeyCode.RightAlt then held[event.KeyCode]=true;openRadial() end
+    end)
+    connect(input.InputChanged,function(event)
+        if radialOpen and event.UserInputType==Enum.UserInputType.MouseMovement then selectDirection(Vector2.new(event.Delta.X,event.Delta.Y)) end
+    end)
+    connect(input.InputEnded,function(event)
+        if held[event.KeyCode] then
+            held[event.KeyCode]=nil
+            if not next(held) and radialOpen then local id=hovered;closeRadial();activateChoice(id) end
+        end
+    end)
+    connect(input.WindowFocusReleased,function() held={};closeRadial() end)
+    Config.bind("interface.radialSlots",function() return table.clone(slots) end,function(value)
+        assert(type(value)=="table" and #value==8,"Eight radial slots expected")
+        local result={};for i=1,8 do assert(type(value[i])=="string","Invalid radial action");result[i]=choiceById[value[i]] and value[i] or "None" end
+        closeRadial();slots=result;paintWheel()
+    end)
+    paintWheel()
+
+    local function fit()
+        local size=gui.AbsoluteSize
+        customScale.Scale=math.max(.25,math.min(1,(size.X-24)/400,(size.Y-24)/464))
+        wheelScale.Scale=math.max(.25,math.min(1,(size.X-20)/336,(size.Y-20)/336))
+        editorScale.Scale=math.max(.25,math.min(1,(size.X-24)/520,(size.Y-24)/420))
+        startupScale.Scale=math.max(.25,math.min(1,(size.X-24)/420,(size.Y-24)/220))
+    end
+    connect(gui:GetPropertyChangedSignal("AbsoluteSize"),fit);fit()
+    local dock=ctx.dock
+    local dockCollapsed=false
+    local dockHandle
+    local paintDockHandle
+    local animateDock,cancelDockTransition
+    local dockTransition,dockStageScale,dockTweens,dockGeneration=nil,nil,{},0
+    local function setDockCollapsed(value,instant)
+        value=Config.boolean(value)
+        local changed=value~=dockCollapsed
+        local startPosition=dockHandle and dockHandle.Position
+        local startSize=dockHandle and dockHandle.Size
+        dockCollapsed=value
+        if Config.cancelInterfaceDrag then Config.cancelInterfaceDrag() end
+        gui:SetAttribute("SidebarCollapsed",dockCollapsed)
+        if settingButtons.sidebar then settingButtons.sidebar.Text=dockCollapsed and "ROUVRIR" or "REPLIER" end
+        if paintDockHandle then paintDockHandle() end
+        if changed and not instant and animateDock then animateDock(startPosition,startSize)
+        elseif cancelDockTransition then cancelDockTransition(true)
+        elseif dock then dock.Visible=not dockCollapsed end
+    end
+    if dock then
+        dockHandle=button(gui,"SidebarHandle","<",UDim2.new(),UDim2.fromOffset(22,38),function() setDockCollapsed(not dockCollapsed) end)
+        dockHandle.ZIndex=80;dockHandle.TextSize=12;edge(dockHandle)
+        local mark=make("Frame",dockHandle,"Grip",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(2,26),BackgroundColor3=C.accent,BackgroundTransparency=.35,BorderSizePixel=0,ZIndex=81});corner(mark,2)
+        paintDockHandle=function()
+            if not alive or not dock.Parent then return end
+            local viewport=gui.AbsoluteSize
+            if viewport.X<1 or viewport.Y<1 then return end
+            local pos,size=dock.AbsolutePosition-gui.AbsolutePosition,dock.AbsoluteSize
+            local center=pos+size/2
+            local horizontal=gui:GetAttribute("DockOrientation")=="Horizontal"
+            local edge=View.dockEdge or ""
+            local right=edge:find("Right",1,true)~=nil or edge=="" and center.X>viewport.X/2
+            local bottom=edge:find("Bottom",1,true)~=nil or edge=="" and center.Y>viewport.Y/2
+            local width,height,x,y
+            if horizontal then
+                width,height=dockCollapsed and 76 or 38,dockCollapsed and 14 or 12
+                x=center.X
+                y=dockCollapsed and (bottom and pos.Y+size.Y-height/2 or pos.Y+height/2) or (bottom and pos.Y-height/2 or pos.Y+size.Y+height/2)
+                dockHandle.Text=dockCollapsed and "" or (bottom and "v" or "^")
+                mark.Size=UDim2.fromOffset(26,2)
+            else
+                width,height=dockCollapsed and 14 or 12,dockCollapsed and 76 or 38
+                x=dockCollapsed and (right and pos.X+size.X-width/2 or pos.X+width/2) or (right and pos.X-width/2 or pos.X+size.X+width/2)
+                y=center.Y
+                dockHandle.Text=dockCollapsed and "" or (right and ">" or "<")
+                mark.Size=UDim2.fromOffset(2,26)
+            end
+            dockHandle:SetAttribute("Orientation",horizontal and "Horizontal" or "Vertical")
+            dockHandle:SetAttribute("Collapsed",dockCollapsed)
+            dockHandle.AnchorPoint=Vector2.new(.5,.5);dockHandle.Size=UDim2.fromOffset(width,height)
+            dockHandle.Position=UDim2.fromOffset(math.clamp(x,4+width/2,math.max(4+width/2,viewport.X-4-width/2)),math.clamp(y,4+height/2,math.max(4+height/2,viewport.Y-4-height/2)))
+            mark.Visible=dockCollapsed
+        end
+        cancelDockTransition=function(snap)
+            dockGeneration+=1
+            for _,t in ipairs(dockTweens) do t:Cancel() end;table.clear(dockTweens)
+            if dockTransition then dockTransition:Destroy();dockTransition=nil;dockStageScale=nil end
+            gui:SetAttribute("SidebarAnimating",false)
+            if snap and dock.Parent then dock.Visible=not dockCollapsed end
+        end
+        animateDock=function(startPosition,startSize)
+            dockGeneration+=1;local revision=dockGeneration
+            for _,t in ipairs(dockTweens) do t:Cancel() end;table.clear(dockTweens)
+            local fit=dock:FindFirstChildOfClass("UIScale")
+            fit=math.max(.01,fit and fit.Scale or 1)
+            local size=dock.AbsoluteSize/fit
+            local pos=dock.AbsolutePosition-gui.AbsolutePosition+dock.AbsoluteSize/2
+            local handlePosition,handleSize=dockHandle.Position,dockHandle.Size
+            if not dockTransition then
+                local archivable=dock.Archivable;dock.Archivable=true
+                local ok,copy=pcall(function() return dock:Clone() end);dock.Archivable=archivable
+                if not ok or not copy then dock.Visible=not dockCollapsed;return end
+                dockTransition=make("CanvasGroup",gui,"SidebarTransition",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(pos.X,pos.Y),Size=UDim2.fromOffset(size.X,size.Y),BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,ZIndex=79})
+                corner(dockTransition,8)
+                dockStageScale=make("UIScale",dockTransition,"TransitionScale",{Scale=fit})
+                for _,item in ipairs(copy:GetChildren()) do if item:IsA("UIScale") then item:Destroy() end end
+                copy.Name="Snapshot";copy:SetAttribute("ObsidianManaged",true)
+                copy.AutomaticSize=Enum.AutomaticSize.None;copy.AnchorPoint=Vector2.new(.5,.5);copy.Position=UDim2.fromScale(.5,.5);copy.Size=UDim2.fromOffset(size.X,size.Y);copy.Visible=true;copy.ZIndex=79
+                for _,item in ipairs(copy:GetDescendants()) do if item:IsA("GuiObject") then item.Active=false;item.Selectable=false end end
+                copy.Parent=dockTransition
+                if not dockCollapsed then
+                    dockTransition.Position=startPosition;dockTransition.Size=UDim2.fromOffset(startSize.X.Offset/fit,startSize.Y.Offset/fit);dockTransition.GroupTransparency=1
+                end
+            end
+            dock.Visible=false;gui:SetAttribute("SidebarAnimating",true)
+            local seconds=dockCollapsed and .32 or .44
+            local targetSize=dockCollapsed and UDim2.fromOffset(handleSize.X.Offset/(fit*.96),handleSize.Y.Offset/(fit*.96)) or UDim2.fromOffset(size.X,size.Y)
+            local targetPosition=dockCollapsed and handlePosition or UDim2.fromOffset(pos.X,pos.Y)
+            dockHandle.Position=startPosition;dockHandle.Size=startSize
+            dockTweens[1]=animate(dockTransition,seconds,{Position=targetPosition,Size=targetSize,GroupTransparency=dockCollapsed and 1 or 0})
+            dockTweens[2]=animate(dockStageScale,seconds,{Scale=dockCollapsed and fit*.96 or fit})
+            dockTweens[3]=animate(dockHandle,seconds,{Position=handlePosition,Size=handleSize})
+            dockTweens[1].Completed:Once(function(state)
+                if alive and revision==dockGeneration and state==Enum.PlaybackState.Completed then cancelDockTransition(true);paintDockHandle() end
+            end)
+        end
+        local function geometryChanged()
+            if dockTransition then cancelDockTransition(true) end
+            paintDockHandle()
+        end
+        connect(dock:GetPropertyChangedSignal("AbsolutePosition"),geometryChanged)
+        connect(dock:GetPropertyChangedSignal("AbsoluteSize"),geometryChanged)
+        connect(gui:GetPropertyChangedSignal("AbsoluteSize"),geometryChanged)
+        connect(gui:GetAttributeChangedSignal("DockOrientation"),geometryChanged)
+        connect(dock:GetAttributeChangedSignal("SnappedEdge"),geometryChanged)
+        paintDockHandle()
+        Config.bind("interface.dockCollapsed",function() return dockCollapsed end,function(value) setDockCollapsed(value,true) end,120)
+        connect(input.InputBegan,function(event,processed)
+            if event.KeyCode==Enum.KeyCode.F8 and not startupPending and not processed and not photo and not input:GetFocusedTextBox() and not Config.shortcutCapturing and os.clock()>=(Config.shortcutCaptureUntil or 0) then setDockCollapsed(not dockCollapsed) end
+        end)
+    end
+
+    local section=label(settings,"PersonalizationSection","PERSONNALISATION",11,UDim2.new(),UDim2.new(1,-6,0,26),C.secondary or C.text);section.LayoutOrder=-210
+    local settingRows={}
+    local function setting(name,title,hint,order,fn)
+        local row=card(settings,name,58,order)
+        label(row,"Title",title,12,UDim2.fromOffset(12,5),UDim2.new(1,-110,0,22))
+        label(row,"Hint",hint,10,UDim2.fromOffset(12,30),UDim2.new(1,-24,0,20),C.muted)
+        local b=button(row,"Action","",UDim2.new(1,-94,0,5),UDim2.fromOffset(82,24),fn)
+        settingRows[#settingRows+1]={row=row,title=title};return b
+    end
+    settingButtons.streamer=setting("StreamerMode","Mode streamer","Masque ton identite et les donnees sensibles dans le hub.",-209,function() setStreamer(not streamer) end)
+    settingButtons.photo=setting("PhotoMode","Mode photo","Masque le hub. F6 ou Echap pour revenir.",-208,function() setPhoto(not photo) end)
+    settingButtons.radial=setting("RadialMenu","Roulette Alt","Activer ou desactiver la roulette directionnelle.",-207,function() setRadialEnabled(startupPending or not radialEnabled) end)
+    setting("HomeCustomization","Accueil personnalisable","Choisis les cartes, leur ordre et tes raccourcis.",-206,openCustomizer).Text="OUVRIR"
+    setting("RadialCustomization","Actions de la roulette Alt","Choisis une action pour chacune des huit directions.",-205,openRadialEditor).Text="MODIFIER"
+    if dock then settingButtons.sidebar=setting("SidebarVisibility","Sidebar repliable","Fleche pour replier, languette ou F8 pour rouvrir.",-204,function() setDockCollapsed(not dockCollapsed) end);settingButtons.sidebar.Text="REPLIER" end
+    local dance
+    if ctx.personalList then
+        local row=card(ctx.personalList,"DanceControls",116,60)
+        label(row,"Title","Danse / animation",12,UDim2.fromOffset(12,5),UDim2.new(1,-110,0,22))
+        label(row,"Hint","ID vide : danse Roblox standard. Visibilite selon le jeu.",10,UDim2.fromOffset(12,30),UDim2.new(1,-24,0,20),C.muted)
+        local toggle=button(row,"Toggle","LANCER",UDim2.new(1,-94,0,5),UDim2.fromOffset(82,24),function()
+            if not dance then return end
+            local ok,message=dance.SetEnabled(not dance.State().active)
+            if not ok and Config.notify then Config.notify(message,"warning") end
+        end)
+        local function field(name,value,placeholder,pos,width)
+            local o=make("TextBox",row,name,{Text=value,PlaceholderText=placeholder,Position=pos,Size=UDim2.fromOffset(width,28),Font=Enum.Font.GothamMedium,TextSize=11,TextColor3=C.text,PlaceholderColor3=C.muted,BackgroundColor3=C.hover,ClearTextOnFocus=false,BorderSizePixel=0});corner(o,6);return o
+        end
+        local id=field("AnimationId","","ID d'animation Roblox",UDim2.fromOffset(12,58),230)
+        local speed=field("Speed","1","Vitesse",UDim2.new(1,-94,0,58),82)
+        label(row,"SpeedHint","Vitesse : 0,5 - 2",9,UDim2.new(1,-100,0,89),UDim2.fromOffset(94,18),C.muted)
+        local installDance=assert(loadstring([====[
+-- Published Roblox animations on the character's existing Animator. No locally-created Animator.
+return function(ctx)
+    local player=ctx.player
+    local active,speed,assetId=false,1,""
+    local track,animation,revision=nil,nil,0
+    local jobs,session={},{}
+    local changed=ctx.changed or function() end
+    local function stop()
+        revision+=1
+        for _,c in ipairs(session) do c:Disconnect() end;table.clear(session)
+        local previous=track;track=nil
+        if previous then pcall(function() previous:Stop(.15);previous:Destroy() end) end
+        if animation then animation:Destroy();animation=nil end
+        active=false;changed(false)
+    end
+    local function start()
+        stop()
+        local character=player.Character
+        local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+        local animator=humanoid and humanoid:FindFirstChildOfClass("Animator")
+        if not humanoid or humanoid.Health<=0 then return false,"Personnage indisponible." end
+        if not animator then return false,"Animator du personnage indisponible dans ce jeu." end
+        local id=assetId~="" and assetId or (humanoid.RigType==Enum.HumanoidRigType.R6 and "182436935" or "507777268")
+        animation=Instance.new("Animation");animation.AnimationId="rbxassetid://"..id
+        local ok,result=pcall(function() return animator:LoadAnimation(animation) end)
+        if not ok then stop();return false,"Cette animation n'est pas autorisee ou disponible dans ce jeu." end
+        track=result
+        local played=pcall(function() track.Priority=Enum.AnimationPriority.Action;track.Looped=true;track:Play(.2,1,speed) end)
+        if not played then stop();return false,"Lecture de l'animation impossible." end
+        active=true;changed(true)
+        session[#session+1]=humanoid.Running:Connect(function(velocity) if velocity>.5 then stop() end end)
+        session[#session+1]=humanoid.Jumping:Connect(function(on) if on then stop() end end)
+        session[#session+1]=humanoid.Died:Connect(stop)
+        session[#session+1]=track.Stopped:Connect(stop)
+        local token=revision
+        task.delay(3,function()
+            if active and token==revision and track and track.Length==0 then
+                stop();if ctx.notify then ctx.notify("Animation non chargee : verifie son ID et les autorisations du jeu.","warning") end
+            end
+        end)
+        return true
+    end
+    jobs[#jobs+1]=player.CharacterAdded:Connect(stop)
+    return {SetEnabled=function(on) if on then return start() else stop();return true end end,
+        SetSpeed=function(value) assert(type(value)=="number" and value==value and value>=.5 and value<=2,"Vitesse invalide");speed=value;if track then track:AdjustSpeed(speed) end end,
+        SetAssetId=function(value)
+            assert(type(value)=="string" or type(value)=="number","ID invalide")
+            value=tostring(value):gsub("^%s+",""):gsub("%s+$","")
+            if value~="" then value=value:match("^rbxassetid://(%d+)$") or value:match("^(%d+)$");assert(value and tonumber(value)>0,"ID invalide") end
+            stop();assetId=value
+        end,
+        State=function() return {active=active,speed=speed,assetId=assetId} end,Stop=stop,
+        Destroy=function() stop();for _,c in ipairs(jobs) do c:Disconnect() end;table.clear(jobs) end}
+end
+
+]====],"@CharacterDance.lua"))()
+        dance=installDance({player=player,notify=Config.notify,changed=function(on) if toggle.Parent then toggle.Text=on and "ARRETER" or "LANCER" end end})
+        connect(id.FocusLost,function()
+            local ok=pcall(dance.SetAssetId,id.Text)
+            if not ok and Config.notify then Config.notify("ID d'animation invalide.","warning") end
+            id.Text=dance.State().assetId
+        end)
+        connect(speed.FocusLost,function()
+            local value=tonumber(speed.Text:gsub(",","."))
+            if value then pcall(dance.SetSpeed,value) end
+            speed.Text=tostring(dance.State().speed)
+        end)
+        Config.bind("personal.danceAsset",function() return dance.State().assetId end,function(value) dance.SetAssetId(value);id.Text=dance.State().assetId end)
+        Config.bind("personal.danceSpeed",function() return dance.State().speed end,function(value) dance.SetSpeed(value);speed.Text=tostring(value) end)
+        settingRows[#settingRows+1]={row=row,title="Danse / animation",page="Main",list=ctx.personalList}
+    end
+
+    Config.bind("interface.streamer",function() return streamer end,setStreamer,120)
+    Config.bind("interface.positionLocked",function() return locked end,setLock,120)
+    Config.bind("interface.radialMenu",function() return radialEnabled end,function(value) setRadialEnabled(value,true) end)
+    Config.bind("interface.homeOrder",function() return table.clone(homeOrder) end,function(value)
+        assert(type(value)=="table" and #value<=6,"Invalid home order")
+        local order,seen={},{}
+        for _,id in ipairs(value) do assert(cards[id] and not seen[id],"Invalid home card");seen[id]=true;order[#order+1]=id end
+        for _,id in ipairs(homeOrder) do if not seen[id] then order[#order+1]=id end end
+        homeOrder=order;applyHome()
+    end)
+    Config.bind("interface.homeHidden",function() return table.clone(homeHidden) end,function(value)
+        assert(type(value)=="table","Invalid card visibility")
+        local result={};for id,on in pairs(value) do assert(cards[id] and type(on)=="boolean","Invalid card visibility");result[id]=on end
+        homeHidden=result;applyHome()
+    end)
+    Config.bind("interface.homePins",function() return table.clone(pins) end,function(value)
+        assert(type(value)=="table" and #value<=8,"Invalid pinned actions")
+        local result,seen={},{};for _,id in ipairs(value) do assert(byId[id] and not seen[id],"Invalid pinned action");seen[id]=true;result[#result+1]=id end
+        pins=result;applyHome()
+    end)
+    local blocked=function() return startupPending or photo or radialOpen or customize.Visible or radialEditor.Visible or (oldBlocked and oldBlocked()) or false end
+    Config.shortcutBlocked=blocked
+    local oldSearch=Config.searchEntries
+    local searchEntries=function()
+        local result=oldSearch and oldSearch() or {}
+        for _,item in ipairs(settingRows) do
+            local row,title=item.row,item.title
+            local page,list=item.page or "Menu",item.list or settings
+            result[#result+1]={id="personalization."..row.Name,row=row,title=title,page=page,search=Config.normalizeSearch(title.." streamer photo alt accueil"),reveal=function()
+                ctx.openPage(page)
+                task.defer(function() if alive and row.Parent then list.CanvasPosition=Vector2.new(0,math.max(0,list.CanvasPosition.Y+(row.AbsolutePosition.Y-list.AbsolutePosition.Y)/math.max(.01,ctx.scale and ctx.scale.Scale or 1)-8)) end end)
+            end}
+        end
+        local stats=cards.SessionMetrics
+        if stats then
+            result[#result+1]={id="home.session",row=stats,title="Statistiques et rappel de pause",page="Home",
+                search=Config.normalizeSearch("accueil statistiques performance fps latence ping graphique joueurs session pause minuteur"),
+                reveal=function()
+                    if not alive then return end
+                    ctx.openPage("Home")
+                    if homeHidden.SessionMetrics then openCustomizer();return end
+                    task.defer(function()
+                        if alive and stats.Parent then
+                            local scale=math.max(.01,ctx.scale and ctx.scale.Scale or 1)
+                            home.CanvasPosition=Vector2.new(0,math.max(0,home.CanvasPosition.Y+(stats.AbsolutePosition.Y-home.AbsolutePosition.Y)/scale))
+                        end
+                    end)
+                end}
+        end
+        return result
+    end
+    Config.searchEntries=searchEntries
+    local clicks,clickStart,lastEffect=0,0,-math.huge
+    local effect
+    local function secret()
+        if photo or os.clock()-lastEffect<3 then return end
+        lastEffect=os.clock()
+        if effect then effect:Destroy() end
+        effect=make("CanvasGroup",gui,"ObsidianSecret",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(280,110),BackgroundColor3=C.bg,BackgroundTransparency=.08,GroupTransparency=1,BorderSizePixel=0,ZIndex=410,Active=false})
+        corner(effect,12);edge(effect)
+        local t=label(effect,"Title","OBSIDIAN",28,UDim2.fromOffset(16,18),UDim2.new(1,-32,0,38),C.accent);t.Font=Enum.Font.GothamBold;t.TextXAlignment=Enum.TextXAlignment.Center;t.ZIndex=411
+        local sub=label(effect,"Subtitle","4VUP / CHROME EDITION",10,UDim2.fromOffset(16,64),UDim2.new(1,-32,0,24),C.muted);sub.TextXAlignment=Enum.TextXAlignment.Center;sub.ZIndex=411
+        animate(effect,.25,{GroupTransparency=0})
+        local current=effect
+        task.delay(1.2,function() if alive and current.Parent then animate(current,.4,{GroupTransparency=1});task.delay(.42,function() if current.Parent then current:Destroy() end end) end end)
+    end
+    local function logoClick()
+        local now=os.clock();if now-clickStart>2 then clicks=0;clickStart=now end
+        clicks+=1;if clicks>=5 then clicks=0;secret() end
+    end
+    if ctx.logoButton then connect(ctx.logoButton.Activated,logoClick) end
+    local island=ctx.island or gui:FindFirstChild("TiagoIsland")
+    local brand=island and island:FindFirstChild("Brand",true)
+    if brand and brand:IsA("GuiObject") then brand.Active=true;connect(brand.InputBegan,function(event) if event.UserInputType==Enum.UserInputType.MouseButton1 or event.UserInputType==Enum.UserInputType.Touch then logoClick() end end) end
+    local api={Dance=dance,SetStreamer=setStreamer,SetPhoto=setPhoto,SetLock=setLock,SetRadialEnabled=setRadialEnabled,OpenRadial=openRadial,CloseRadial=closeRadial,OpenCustomizer=openCustomizer,OpenRadialEditor=openRadialEditor,SetDockCollapsed=setDockCollapsed,Secret=secret,
+        State=function() return {streamer=streamer,photo=photo,locked=locked,radial=radialOpen,radialEnabled=radialEnabled,startupPending=startupPending,selected=radialOpen and hovered or nil,radialSlots=table.clone(slots),dockCollapsed=dockCollapsed,homeOrder=table.clone(homeOrder),pins=table.clone(pins)} end,
+        Objects={Customizer=customize,Radial=radial,Pointer=pointer,StartupPrompt=startupPrompt,Lock=lockButton,PinCard=pinCard,RadialEditor=radialEditor,DockHandle=dockHandle}}
+    local function stop()
+        if not alive then return end
+        setPhoto(false);closeRadial();streamer=false;restorePrivacy();alive=false
+        if cursorController then cursorController.Stop();if Config.cursorController==cursorController then Config.cursorController=nil end end
+        if dance then dance.Destroy() end
+        if cancelDockTransition then cancelDockTransition(true) end
+        for _,c in ipairs(jobs) do c:Disconnect() end
+        for _,t in ipairs(motions) do t:Cancel() end
+        if effect then effect:Destroy() end
+        customize:Destroy();radial:Destroy();radialEditor:Destroy();startupPrompt:Destroy()
+        for _,name in ipairs({"RadialStartupModal","RadialMenuEnabled","PersonalizationModal","RadialCustomizationModal"}) do gui:SetAttribute(name,false) end
+        if dockHandle then dockHandle:Destroy();if dock.Parent then dock.Visible=true end end
+        if Config.shortcutBlocked==blocked then Config.shortcutBlocked=oldBlocked end
+        if Config.searchEntries==searchEntries then Config.searchEntries=oldSearch end
+        if Config.personalization==api then Config.personalization=nil end
+        if ctx.view and ctx.view.ui==api then ctx.view.ui=nil end
+    end
+    api.Stop=stop;Config.personalization=api
+    if ctx.view then ctx.view.ui=api end
+    do
+        local installCursor=assert(loadstring([====[
+-- Own UI only. A single lease prevents nested menus from saving each other's mouse locks.
+return function(ctx)
+    local gui,main,input=ctx.gui,ctx.main,ctx.input
+    local run=ctx.run or game:GetService("RunService")
+    local alive,focused,wheelWanted,bound=true,true,false,false
+    local owner,saved,queued="game",nil,false
+    local rightHeld=false
+    local jobs,watched,roots={},{},{}
+    local binding="TiagoUICursor_"..game:GetService("HttpService"):GenerateGUID(false)
+    local modal=Instance.new("TextButton")
+    modal.Name="TiagoCursorModal";modal.Text="";modal.BackgroundTransparency=1
+    modal.Size=UDim2.fromOffset(1,1);modal.Position=UDim2.new()
+    modal.Active=false;modal.Selectable=false;modal.Visible=false;modal.Modal=false
+    modal:SetAttribute("ObsidianManaged",true)
+    local excluded={TiagoDock=true,TiagoIsland=true,SidebarHandle=true,SidebarTransition=true,ObsidianToasts=true,
+        Mini=true,FreecamBar=true,FreecamCrosshair=true,AltRadial=true,ObsidianSecret=true,TiagoCursorModal=true}
+    local refresh,queue
+    local function connect(signal,fn)
+        local c=signal:Connect(fn);jobs[c]=true;return c
+    end
+    local function visible(o)
+        if not o or not o.Parent then return false end
+        local node=o
+        while node do
+            if node:IsA("GuiObject") and not node.Visible then return false end
+            if node:IsA("ScreenGui") then return node.Enabled and node.Parent~=nil end
+            node=node.Parent
+        end
+        return false
+    end
+    local function rightPressed()
+        return input.IsMouseButtonPressed and input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or false
+    end
+    rightHeld=rightPressed()
+    local function restore()
+        if bound then run:UnbindFromRenderStep(binding);bound=false end
+        modal.Visible=false;modal.Modal=false
+        if saved then
+            local behavior,icon=saved.behavior,saved.icon
+            if behavior==Enum.MouseBehavior.LockCurrentPosition and not rightPressed() then behavior=Enum.MouseBehavior.Default end
+            if not focused then behavior=Enum.MouseBehavior.Default;icon=true end
+            input.MouseBehavior=behavior;input.MouseIconEnabled=icon;saved=nil
+        end
+    end
+    local function enforce()
+        if not alive or owner=="game" then return end
+        local wheel=owner=="wheel"
+        local camera=not wheel and rightHeld
+        modal.Modal=not wheel and not camera;modal.Visible=not wheel and not camera
+        local behavior=(wheel or camera) and Enum.MouseBehavior.LockCurrentPosition or Enum.MouseBehavior.Default
+        local icon=not wheel and not camera
+        if input.MouseBehavior~=behavior then input.MouseBehavior=behavior end
+        if input.MouseIconEnabled~=icon then input.MouseIconEnabled=icon end
+    end
+    local function hasControls(root)
+        if root==main then return visible(root) end
+        if not visible(root) then return false end
+        if root:IsA("GuiButton") or root:IsA("TextBox") then return true end
+        for _,o in ipairs(root:GetDescendants()) do
+            if (o:IsA("GuiButton") or o:IsA("TextBox")) and visible(o) then return true end
+        end
+        return false
+    end
+    refresh=function()
+        if not alive then return end
+        local nextOwner="game"
+        if focused then
+            if wheelWanted and visible(ctx.wheel) then nextOwner="wheel"
+            else for root in pairs(roots) do if hasControls(root) then nextOwner="ui";break end end end
+        end
+        if nextOwner=="game" then owner="game";restore()
+        else
+            if not saved then saved={behavior=input.MouseBehavior,icon=input.MouseIconEnabled} end
+            owner=nextOwner
+            if not bound then run:BindToRenderStep(binding,Enum.RenderPriority.Last.Value+20,enforce);bound=true end
+            enforce()
+        end
+        if gui.Parent then gui:SetAttribute("MouseInputOwner",owner) end
+    end
+    queue=function()
+        if queued or not alive then return end;queued=true
+        task.defer(function() queued=false;if alive then refresh() end end)
+    end
+    local function watch(o)
+        if watched[o] then return end
+        local signal=o:IsA("ScreenGui") and o:GetPropertyChangedSignal("Enabled") or o:IsA("GuiObject") and o:GetPropertyChangedSignal("Visible")
+        if not signal then return end
+        local changed=connect(signal,queue)
+        local destroyed
+        destroyed=connect(o.Destroying,function()
+            changed:Disconnect();jobs[changed]=nil
+            destroyed:Disconnect();jobs[destroyed]=nil
+            watched[o]=nil;roots[o]=nil;queue()
+        end)
+        watched[o]=true
+    end
+    local function classify(root)
+        if not root:IsA("GuiObject") or excluded[root.Name] then return end
+        if root==ctx.dock or root==ctx.island then return end
+        watch(root)
+        local interactive=root==main or root:IsA("GuiButton") or root:IsA("TextBox")
+        if root~=main then
+            for _,o in ipairs(root:GetDescendants()) do
+                if o:IsA("GuiButton") or o:IsA("TextBox") then
+                    interactive=true
+                    local node=o
+                    while node and node~=root do watch(node);node=node.Parent end
+                end
+            end
+        end
+        if interactive then roots[root]=true end
+    end
+    local function observe(rootGui)
+        local dirty,scanning={},false
+        watch(rootGui)
+        for _,root in ipairs(rootGui:GetChildren()) do classify(root) end
+        connect(rootGui.DescendantAdded,function(o)
+            local root=o
+            while root.Parent and root.Parent~=rootGui do root=root.Parent end
+            if root.Parent~=rootGui or excluded[root.Name] then return end
+            dirty[root]=true
+            if scanning then return end;scanning=true
+            task.defer(function()
+                scanning=false;if not alive then return end
+                for candidate in pairs(dirty) do if candidate.Parent==rootGui then classify(candidate) end end
+                table.clear(dirty);refresh()
+            end)
+        end)
+        connect(rootGui.DescendantRemoving,queue)
+    end
+    modal.Parent=gui
+    observe(gui)
+    local pg=ctx.playerGui
+    if pg then
+        local catalog=pg:FindFirstChild("TiagoCatalogAvatar")
+        if catalog then observe(catalog) end
+        connect(pg.ChildAdded,function(root) if root.Name=="TiagoCatalogAvatar" and root:IsA("ScreenGui") then observe(root);queue() end end)
+    end
+    connect(input.WindowFocusReleased,function()
+        focused=false;wheelWanted=false;rightHeld=false
+        if ctx.cancelWheel then ctx.cancelWheel() end
+        refresh()
+    end)
+    if input.WindowFocused then connect(input.WindowFocused,function() focused=true;rightHeld=rightPressed();refresh() end) end
+    if input.InputBegan then connect(input.InputBegan,function(event)
+        if event.UserInputType==Enum.UserInputType.MouseButton2 then rightHeld=true;enforce() end
+    end) end
+    if input.InputEnded then connect(input.InputEnded,function(event)
+        if event.UserInputType==Enum.UserInputType.MouseButton2 then rightHeld=false;enforce() end
+    end) end
+    local function stop()
+        if not alive then return end;alive=false;owner="game";restore()
+        for c in pairs(jobs) do c:Disconnect() end
+        table.clear(jobs);table.clear(watched);table.clear(roots)
+        modal:Destroy()
+        if gui.Parent then gui:SetAttribute("MouseInputOwner","game") end
+    end
+    connect(gui.Destroying,stop)
+    refresh()
+    return {SetWheel=function(value) wheelWanted=value==true;refresh() end,Refresh=refresh,Stop=stop,
+        State=function() return {owner=owner,bound=bound,leased=saved~=nil,focused=focused} end}
+end
+
+]====],"@UICursor.lua"))()
+        cursorController=installCursor({gui=gui,main=main,dock=ctx.dock,island=ctx.island,input=input,run=ctx.cursorRun,playerGui=pg,wheel=radial,cancelWheel=closeRadial})
+        Config.cursorController=cursorController;api.Cursor=cursorController
+    end
+    connect(gui.Destroying,stop)
+    applyHome();paintSettings();setLock(false)
+    gui:SetAttribute("RadialMenuEnabled",false);gui:SetAttribute("RadialStartupModal",true)
+    task.defer(function()
+        if alive and startupPending then startupPrompt.Visible=true;animate(startupPrompt,.24,{GroupTransparency=0}) end
+    end)
+    return api
+end
+
+]=====],"@UIPersonalization.lua"))()
+        install({Config=Config,C=C,gui=gui,main=main,View=View,player=player,input=UserInputService,homeList=homeList,settings=settings,personalList=pages.Main:FindFirstChild("PersonalOptions"),header=panelHeader,logoButton=logoButton,island=island,dock=dock,scale=scale,view=Config.view,openPage=function(name) selectTab(name,table.find(tabNames,name)) end})
+    end
     gui:SetAttribute("VisualTheme","Obsidian")
     -- OBSIDIAN_UPGRADE_END
-	refreshWindowFit();selectTab("Profil")
+	refreshWindowFit();selectTab("Home")
 	end
 
 end)()
 
-selectTab("Profil", 1)
+selectTab("Home", 1)
 task.defer(function() Config.startLocalPersistence(gui,player,RunService) end)
 ]========]
 local TIAGO_BOOTSTRAP=[=======[
